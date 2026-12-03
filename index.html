@@ -1,0 +1,355 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#070a0f" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>Rival Script — 2.5D Tactical Rooftop Fighter</title>
+  <meta name="description" content="Rival Script: a 60 FPS Chrome-ready 2.5D tactical fighting game pitting The Viper against The Colossus with Guided Slip, Hyper-Armor, Multi-Markov AI, Expected Points review, and Replay Takeover." />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <main id="game-shell">
+    <canvas id="game-canvas" aria-label="Rival Script 2.5D Tactical Fighting Arena"></canvas>
+
+    <!-- Multithreaded-Style Slate Boot Loader -->
+    <section id="boot-loader" aria-label="Loading Rival Script">
+      <h1 class="boot-title">RIVAL SCRIPT</h1>
+      <div class="boot-bar-track"><div id="boot-bar-fill" class="boot-bar-fill"></div></div>
+      <div id="boot-status" class="boot-sub">INITIALIZING 60 HZ COMBAT ENGINE...</div>
+    </section>
+
+    <!-- Chiaroscuro Void Pre-Match Face-Off & Artifact Contract Selection -->
+    <section id="void-overlay" aria-label="Pre-Match Loadout">
+      <header class="void-top">
+        <div class="brand-lockup">
+          <div class="brand-title">RIVAL SCRIPT</div>
+          <div class="brand-sub">60 FPS Tactical 2.5D Duel · Industrial Rooftop Vertical Slice</div>
+        </div>
+        <div class="void-top-actions">
+          <button type="button" id="btn-void-mute" class="mini-btn">AUDIO: ON</button>
+          <button type="button" id="btn-void-settings" class="mini-btn">ACCESSIBILITY / CVD</button>
+        </div>
+      </header>
+
+      <div class="void-versus-labels">
+        <div class="vs-card">
+          <div class="vs-role">Player · Counter-Striker</div>
+          <div class="vs-name" style="color:#ff8b73">THE VIPER</div>
+          <div id="vs-viper-spec" class="vs-spec">850 HP · 12f (200ms) Slip · 387.3 5-Hit Counter</div>
+        </div>
+        <div class="vs-card right">
+          <div class="vs-role">Adaptive Rival · Hyper-Armored</div>
+          <div class="vs-name" style="color:#93c5fd">THE COLOSSUS</div>
+          <div class="vs-spec">1,400 HP · 1–3 Hit Startup Armor · Multi-Markov AI</div>
+        </div>
+      </div>
+
+      <div class="void-dock">
+        <div class="dock-header">
+          <div class="dock-section-title">Pre-Match Artifact Contract (Risk–Reward Trade-Off)</div>
+          <div class="config-inline">
+            <label class="select-pill">
+              Rival AI
+              <select id="difficulty-select">
+                <option value="NOVICE">Novice (18f React)</option>
+                <option value="STANDARD">Standard (14f React)</option>
+                <option value="ADAPTIVE" selected>Adaptive Rival (Markov M=7)</option>
+              </select>
+            </label>
+            <label class="select-pill">
+              Telegraphs
+              <select id="cvd-quick-select">
+                <option value="STANDARD" selected>Standard CVD</option>
+                <option value="PROTANOPIA">Protanopia-Safe</option>
+                <option value="DEUTERANOPIA">Deuteranopia-Safe</option>
+                <option value="TRITANOPIA">Tritanopia-Safe</option>
+              </select>
+            </label>
+          </div>
+        </div>
+
+        <div id="artifact-grid" class="artifact-grid"></div>
+
+        <div class="dock-footer">
+          <div class="combat-brief">
+            <strong>CORE LOOP:</strong> Light jabs bounce off Colossus's Hyper-Armor. Read telegraphs →
+            <strong>Duck/Weave (S/↓)</strong> High &amp; Mid, <strong>Hop (W/↑)</strong> Low, <strong>Evade (W/S)</strong> Unblockable →
+            Punish Off-Balance with <strong>J → K → K → L → I</strong> (L-M-M-H-EX).
+          </div>
+          <div class="cta-group">
+            <button type="button" id="btn-enter-training" class="btn-secondary">Training Dojo (Hitboxes)</button>
+            <button type="button" id="btn-enter-rooftop" class="btn-primary">Enter Rooftop</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Colorblind-Safe Battle HUD -->
+    <section id="battle-hud" aria-label="Battle HUD">
+      <div class="hud-top">
+        <!-- Left: The Viper -->
+        <div class="fighter-hud left">
+          <div class="fighter-header">
+            <div class="fighter-name viper">
+              THE VIPER
+              <div class="round-pips">
+                <span id="v-pip-1" class="round-pip"></span>
+                <span id="v-pip-2" class="round-pip"></span>
+              </div>
+            </div>
+            <div id="viper-hp-num" class="hp-numeric">850 / 850</div>
+          </div>
+          <div class="hp-track">
+            <div id="viper-hp-ghost" class="hp-ghost" style="width:100%"></div>
+            <div id="viper-hp-fill" class="hp-fill viper" style="width:100%"></div>
+            <div class="hp-guts-mark" style="right:70%"></div>
+            <div class="hp-guts-mark" style="right:50%"></div>
+            <div class="hp-guts-mark" style="right:35%"></div>
+            <div class="hp-guts-mark" style="right:20%"></div>
+          </div>
+          <div class="sub-meters">
+            <div class="meter-row">
+              <span id="viper-guard-label" class="meter-label">GUARD 100%</span>
+              <div class="guard-track">
+                <div id="viper-guard-fill" class="guard-fill"></div>
+              </div>
+              <span id="viper-guard-warn" class="guard-warn-icon">!</span>
+            </div>
+            <div class="meter-row">
+              <span class="meter-label">FOCUS</span>
+              <div class="focus-track">
+                <div id="viper-focus-fill" class="focus-fill"></div>
+                <div class="focus-mid-tick"></div>
+              </div>
+              <span id="viper-focus-tag" class="status-tag">FOCUS 25</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Center: Round, Timer, Live Expected Points -->
+        <div class="hud-center">
+          <div id="round-badge" class="round-badge">ROUND 1</div>
+          <div id="timer-box" class="timer-box">99</div>
+          <div class="ep-mini" title="Live Chess.com V2 Expected Points Win Probability">
+            <div class="ep-mini-track"><div id="ep-mini-fill" class="ep-mini-fill"></div></div>
+            <div id="ep-mini-label" class="ep-mini-label">EP 50%</div>
+          </div>
+        </div>
+
+        <!-- Right: The Colossus -->
+        <div class="fighter-hud right">
+          <div class="fighter-header">
+            <div class="fighter-name colossus">
+              THE COLOSSUS
+              <div class="round-pips">
+                <span id="c-pip-1" class="round-pip"></span>
+                <span id="c-pip-2" class="round-pip"></span>
+              </div>
+            </div>
+            <div id="colossus-hp-num" class="hp-numeric">1400 / 1400</div>
+          </div>
+          <div class="hp-track">
+            <div id="colossus-hp-ghost" class="hp-ghost" style="width:100%"></div>
+            <div id="colossus-hp-fill" class="hp-fill colossus" style="width:100%"></div>
+            <div class="hp-guts-mark" style="left:70%"></div>
+            <div class="hp-guts-mark" style="left:50%"></div>
+            <div class="hp-guts-mark" style="left:35%"></div>
+            <div class="hp-guts-mark" style="left:20%"></div>
+          </div>
+          <div class="colossus-sub">
+            <span id="colossus-strategy-tag" class="status-tag">AI: Adaptive Mixup</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Toolbar -->
+      <div class="hud-toolbar">
+        <button type="button" id="btn-touch-toggle" class="mini-btn">TOUCH PAD</button>
+        <button type="button" id="btn-training-toggle" class="mini-btn">HITBOXES (T)</button>
+        <button type="button" id="btn-hud-review" class="mini-btn">EP REVIEW</button>
+        <button type="button" id="btn-hud-settings" class="mini-btn">CVD / AUDIO</button>
+        <button type="button" id="btn-mute" class="mini-btn">SFX: ON</button>
+        <button type="button" id="btn-back-void" class="mini-btn">LOADOUT</button>
+      </div>
+
+      <!-- Replay Takeover Scrubber Bar -->
+      <div id="takeover-bar">
+        <span id="takeover-status" class="takeover-tag">REPLAY TAKEOVER</span>
+        <button type="button" id="tk-back-15" class="mini-btn">−15f</button>
+        <button type="button" id="tk-back-3" class="mini-btn">−3f</button>
+        <button type="button" id="tk-fwd-3" class="mini-btn">+3f</button>
+        <button type="button" id="tk-fwd-15" class="mini-btn">+15f</button>
+        <button type="button" id="tk-live" class="mini-btn active">TAKE CONTROL</button>
+        <button type="button" id="tk-retry" class="mini-btn">RETRY (R)</button>
+        <button type="button" id="tk-exit" class="mini-btn">ANALYSIS</button>
+      </div>
+
+      <!-- Dynamic Combo Counter -->
+      <div id="combo-counter">
+        <div id="combo-hits" class="combo-hits">5 HITS</div>
+        <div id="combo-meta" class="combo-meta">387 DMG · SLIP COUNTER</div>
+      </div>
+
+      <!-- Round Announcement Banner -->
+      <div id="round-banner">
+        <div id="banner-main" class="banner-main">ROUND 1</div>
+        <div id="banner-sub" class="banner-sub">READ TELEGRAPHS · SLIP HYPER-ARMOR</div>
+      </div>
+
+      <!-- Interactive Training Mode Telemetry & Markov Habit Inspector -->
+      <aside id="training-panel" aria-label="Training Telemetry">
+        <div class="tr-row">
+          <span class="tr-title">Training Overlay · 2D Virtual AABBs</span>
+          <div style="display:flex;gap:4px">
+            <button type="button" id="tr-pause-btn" class="mini-btn">PAUSE (P)</button>
+            <button type="button" id="tr-step-btn" class="mini-btn">+1f (.)</button>
+          </div>
+        </div>
+        <div class="tr-row">
+          <span style="color:var(--text-secondary)">Speed</span>
+          <div style="display:flex;gap:4px">
+            <button type="button" class="mini-btn speed-btn" data-speed="0.25">0.25×</button>
+            <button type="button" class="mini-btn speed-btn" data-speed="0.5">0.5×</button>
+            <button type="button" class="mini-btn speed-btn active" data-speed="1">1.0×</button>
+          </div>
+        </div>
+        <div class="tr-grid">
+          <div class="tr-stat"><span>Separation</span><strong id="tr-sep">330 cm</strong></div>
+          <div class="tr-stat"><span>Cam Dolly 52°</span><strong id="tr-cam">470.0 cm</strong></div>
+          <div class="tr-stat"><span>Frame Adv</span><strong id="tr-adv">+0f</strong></div>
+        </div>
+        <div class="markov-bars">
+          <div style="color:var(--text-secondary);margin-bottom:2px">Colossus Multi-Markov (M=7, D=0.9) Habit Model</div>
+          <div class="mk-row"><span>DUCK</span><div class="mk-bar-bg"><div id="mk-duck-bar" class="mk-bar-fill" style="width:20%"></div></div><span id="mk-duck-val">20%</span></div>
+          <div class="mk-row"><span>HOP</span><div class="mk-bar-bg"><div id="mk-hop-bar" class="mk-bar-fill" style="width:20%"></div></div><span id="mk-hop-val">20%</span></div>
+          <div class="mk-row"><span>BLOCK</span><div class="mk-bar-bg"><div id="mk-block-bar" class="mk-bar-fill" style="width:20%"></div></div><span id="mk-block-val">20%</span></div>
+          <div class="mk-row"><span>JAB</span><div class="mk-bar-bg"><div id="mk-jab-bar" class="mk-bar-fill" style="width:20%"></div></div><span id="mk-jab-val">20%</span></div>
+        </div>
+      </aside>
+
+      <!-- Multi-Touch Mobile Arcade Controls (Auto-shown on phones/touchscreens or via TOUCH PAD) -->
+      <div id="mobile-touch-controls" aria-label="Touch Controls">
+        <div class="touch-cluster left">
+          <div class="touch-row">
+            <button type="button" class="t-btn t-slip-hop" data-act="SLIP_HOP"><strong>HOP ▲</strong><span>LOW SLIP</span></button>
+            <button type="button" class="t-btn t-slip-duck" data-act="SLIP_DUCK"><strong>DUCK ▼</strong><span>HI/MID</span></button>
+          </div>
+          <div class="touch-row">
+            <button type="button" class="t-btn t-move" data-act="LEFT"><strong>◀</strong><span>BACK</span></button>
+            <button type="button" class="t-btn t-guard" data-act="GUARD"><strong>GUARD</strong><span>HOLD</span></button>
+            <button type="button" class="t-btn t-move" data-act="RIGHT"><strong>▶</strong><span>FWD</span></button>
+          </div>
+        </div>
+        <div class="touch-cluster right">
+          <div class="touch-row">
+            <button type="button" class="t-btn t-atk" data-act="JAB"><strong>L</strong><span>JAB 5f</span></button>
+            <button type="button" class="t-btn t-atk" data-act="HOOK"><strong>M</strong><span>HOOK 8f</span></button>
+            <button type="button" class="t-btn t-atk t-heavy" data-act="HEAVY"><strong>H</strong><span>FANG</span></button>
+          </div>
+          <div class="touch-row">
+            <button type="button" class="t-btn t-atk" data-act="SWEEP"><strong>2M</strong><span>SWEEP</span></button>
+            <button type="button" id="touch-ex-btn" class="t-btn t-ex" data-act="EX"><strong>EX BURST</strong><span>50 FOCUS</span></button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Ergonomic Bottom Controls Strip (Desktop Keyboard Legend) -->
+      <div class="hud-bottom-controls">
+        <button type="button" class="ctrl-chip" data-act="LEFT"><span class="kbd">A</span> Left</button>
+        <button type="button" class="ctrl-chip" data-act="RIGHT"><span class="kbd">D</span> Right</button>
+        <button type="button" class="ctrl-chip" data-act="SLIP_DUCK"><span class="kbd">S</span> Duck Slip (High/Mid)</button>
+        <button type="button" class="ctrl-chip" data-act="SLIP_HOP"><span class="kbd">W</span> Hop Slip (Low)</button>
+        <button type="button" class="ctrl-chip" data-act="GUARD"><span class="kbd">Shift/Space</span> Guard</button>
+        <button type="button" class="ctrl-chip" data-act="JAB"><span class="kbd">J</span> Jab L</button>
+        <button type="button" class="ctrl-chip" data-act="HOOK"><span class="kbd">K</span> Hook M</button>
+        <button type="button" class="ctrl-chip" data-act="SWEEP"><span class="kbd">U</span> Low 2M</button>
+        <button type="button" class="ctrl-chip" data-act="HEAVY"><span class="kbd">L</span> Heavy H</button>
+        <button type="button" class="ctrl-chip" data-act="EX"><span class="kbd">I</span> EX (50F)</button>
+      </div>
+    </section>
+
+    <!-- Post-Match Chess.com V2 Expected Points Review & Replay Takeover Modal -->
+    <section id="analysis-modal" aria-label="Expected Points Post-Match Review">
+      <div class="modal-panel">
+        <div class="modal-header">
+          <div>
+            <div id="analysis-title" class="modal-title">POST-MATCH ANALYSIS</div>
+            <div class="brand-sub">Chess.com V2 Expected Points Model · Click any moment to launch Replay Takeover</div>
+          </div>
+          <button type="button" id="btn-analysis-close" class="mini-btn">CLOSE</button>
+        </div>
+
+        <div class="modal-body">
+          <div class="summary-strip">
+            <div class="summary-kpi"><span>Tactical Accuracy</span><strong id="kpi-accuracy">84.2%</strong></div>
+            <div class="summary-kpi"><span>Guided Slips</span><strong id="kpi-slips">0 (0 Punished)</strong></div>
+            <div class="summary-kpi"><span>Peak Slip Counter</span><strong id="kpi-max-combo">0 dmg</strong></div>
+            <div class="summary-kpi"><span>AI Final Markov Read</span><strong id="kpi-ai-read">NEUTRAL</strong></div>
+          </div>
+
+          <div class="ep-chart-wrap">
+            <div class="ep-chart-header">
+              <span>EXPECTED POINTS WIN PROBABILITY EP(t) — VIPER PERSPECTIVE</span>
+              <span>Click a colored pin to Retry Moment</span>
+            </div>
+            <canvas id="ep-chart-canvas"></canvas>
+          </div>
+
+          <div id="analysis-events-list" class="events-list"></div>
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" id="btn-analysis-void" class="btn-secondary">Change Artifact</button>
+          <button type="button" id="btn-analysis-rematch" class="btn-primary">Rematch</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Colorblind Accessibility & Audio Settings Modal -->
+    <section id="settings-modal" aria-label="Accessibility and Audio Settings">
+      <div class="modal-panel settings-panel">
+        <div class="modal-header">
+          <div class="modal-title" style="font-size:20px">ACCESSIBILITY &amp; AUDIO</div>
+          <button type="button" id="btn-close-settings" class="mini-btn">DONE</button>
+        </div>
+        <div class="modal-body">
+          <div style="font-size:12px;color:var(--text-secondary);line-height:1.45">
+            Every strike telegraph is double-coded by spatial position, geometric silhouette, luminance contrast, and audio family. Customize telegraph colors independently without distorting the rooftop arena.
+          </div>
+          <label class="select-pill" style="justify-content:space-between">
+            <span>CVD Palette Preset</span>
+            <select id="settings-cvd-select">
+              <option value="STANDARD">Standard</option>
+              <option value="PROTANOPIA">Protanopia-Safe</option>
+              <option value="DEUTERANOPIA">Deuteranopia-Safe</option>
+              <option value="TRITANOPIA">Tritanopia-Safe</option>
+            </select>
+          </label>
+          <div class="color-grid">
+            <label class="color-item"><span>High (Diamond)</span><input type="color" id="col-high" value="#FFD166" /></label>
+            <label class="color-item"><span>Mid (Brackets)</span><input type="color" id="col-mid" value="#FF9F43" /></label>
+            <label class="color-item"><span>Low (Ground Ring)</span><input type="color" id="col-low" value="#38E8FF" /></label>
+            <label class="color-item"><span>Unblockable (Fracture)</span><input type="color" id="col-unblockable" value="#FF3CAC" /></label>
+          </div>
+          <label class="color-item">
+            <span>Master Audio Volume</span>
+            <input type="range" id="volume-slider" min="0" max="1" step="0.05" value="0.72" style="width:160px;accent-color:var(--viper-amber)" />
+          </label>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="js/constants.js"></script>
+  <script src="js/audio.js"></script>
+  <script src="js/ai.js"></script>
+  <script src="js/telemetry.js"></script>
+  <script src="js/engine.js"></script>
+  <script src="js/renderer.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>
