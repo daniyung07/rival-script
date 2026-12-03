@@ -146,7 +146,7 @@
       focusGain: 12,
       focusCost: 0,
       tripsUnarmored: true,
-      cancels: ['EX']
+      cancels: ['HOOK', 'HEAVY', 'EX']
     },
     HEAVY: {
       id: 'HEAVY',

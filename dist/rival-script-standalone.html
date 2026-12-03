@@ -1317,80 +1317,172 @@ html, body {
   flex-wrap: wrap;
 }
 
-/* Left Thumb Zone: Floating Circular Analog Virtual Joystick + Quick Slip/Guard Arc */
+/* Left Thumb Zone: Tactile 4-Way Console Fighting D-Pad + Large Guard Button */
 .touch-left-zone {
   position: relative;
-  width: 210px;
-  height: 164px;
+  width: 244px;
+  height: 170px;
   pointer-events: none;
 }
 
-.vstick-base {
+.dpad-cross {
   position: absolute;
   left: 0;
   bottom: 4px;
-  width: 118px;
-  height: 118px;
-  border-radius: 50%;
-  background: radial-gradient(circle, rgba(20, 29, 43, 0.56) 0%, rgba(8, 12, 19, 0.78) 100%);
-  border: 2px solid rgba(203, 213, 225, 0.28);
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.58), inset 0 0 14px rgba(148, 163, 184, 0.08);
+  width: 164px;
+  height: 164px;
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  grid-template-rows: 1fr 1fr 1fr;
+  pointer-events: none;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  filter: drop-shadow(0 8px 18px rgba(0, 0, 0, 0.72));
+}
+
+.dpad-arm {
+  position: relative;
+  border: 2px solid rgba(203, 213, 225, 0.36);
+  background: linear-gradient(160deg, rgba(36, 49, 71, 0.88), rgba(11, 17, 27, 0.92));
+  color: #f1f5f9;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  padding: 0;
+  cursor: pointer;
   pointer-events: auto;
   touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: background 0.06s ease, border-color 0.06s ease, transform 0.06s ease, box-shadow 0.06s ease;
+}
+
+.dpad-arrow {
+  font-size: 16px;
+  line-height: 1;
+  font-weight: 900;
+  pointer-events: none;
+}
+
+.dpad-tag {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  line-height: 1;
+  pointer-events: none;
+}
+
+.dpad-up {
+  grid-column: 2;
+  grid-row: 1;
+  border-bottom: none;
+  border-radius: 13px 13px 0 0;
+  border-color: rgba(56, 232, 255, 0.56);
+  color: #56ecff;
+}
+
+.dpad-down {
+  grid-column: 2;
+  grid-row: 3;
+  border-top: none;
+  border-radius: 0 0 13px 13px;
+  border-color: rgba(255, 209, 102, 0.56);
+  color: #ffd166;
+}
+
+.dpad-left {
+  grid-column: 1;
+  grid-row: 2;
+  border-right: none;
+  border-radius: 13px 0 0 13px;
+}
+
+.dpad-right {
+  grid-column: 3;
+  grid-row: 2;
+  border-left: none;
+  border-radius: 0 13px 13px 0;
+}
+
+.dpad-center {
+  grid-column: 2;
+  grid-row: 2;
+  background: radial-gradient(circle at 50% 50%, rgba(15, 23, 38, 0.96), rgba(24, 34, 52, 0.92));
   display: flex;
   align-items: center;
   justify-content: center;
+  pointer-events: auto;
+  touch-action: none;
 }
 
-.vstick-nub {
-  width: 48px;
-  height: 48px;
+.dpad-pivot {
+  width: 24px;
+  height: 24px;
   border-radius: 50%;
-  background: radial-gradient(circle at 35% 30%, #475569, #1e293b 70%, #0f172a);
-  border: 2px solid rgba(241, 245, 249, 0.55);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.75);
-  transition: transform 0.05s linear;
-  pointer-events: none;
+  background: radial-gradient(circle at 38% 35%, rgba(71, 85, 105, 0.45), rgba(8, 12, 20, 0.92));
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.78);
 }
 
-.vs-hint {
-  position: absolute;
-  font-family: var(--font-mono);
-  font-size: 8.5px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  color: rgba(203, 213, 225, 0.52);
-  pointer-events: none;
+.dpad-arm.pressed {
+  background: linear-gradient(160deg, rgba(71, 85, 105, 0.96), rgba(30, 41, 59, 0.98));
+  border-color: #ffffff;
+  color: #ffffff;
+  box-shadow: inset 0 0 16px rgba(255, 255, 255, 0.25);
+  z-index: 2;
 }
-.vs-hint.up { top: 6px; color: rgba(56, 232, 255, 0.72); }
-.vs-hint.down { bottom: 6px; color: rgba(255, 209, 102, 0.72); }
-.vs-hint.left { left: 8px; }
-.vs-hint.right { right: 8px; }
 
-/* Circular Sculpted Arcade Action Buttons */
+.dpad-up.pressed {
+  background: linear-gradient(180deg, rgba(14, 116, 144, 0.95), rgba(15, 43, 61, 0.96));
+  border-color: #38e8ff;
+  box-shadow: 0 0 16px rgba(56, 232, 255, 0.55), inset 0 0 12px rgba(56, 232, 255, 0.35);
+}
+
+.dpad-down.pressed {
+  background: linear-gradient(180deg, rgba(161, 98, 7, 0.95), rgba(66, 32, 6, 0.96));
+  border-color: #ffd166;
+  box-shadow: 0 0 16px rgba(255, 209, 102, 0.55), inset 0 0 12px rgba(255, 209, 102, 0.35);
+}
+
+.dpad-left.pressed,
+.dpad-right.pressed {
+  background: linear-gradient(160deg, rgba(234, 88, 12, 0.85), rgba(124, 45, 18, 0.92));
+  border-color: #fdba74;
+  box-shadow: 0 0 16px rgba(251, 146, 60, 0.5);
+}
+
+.dpad-cross.active .dpad-pivot {
+  border-color: rgba(255, 209, 102, 0.65);
+}
+
+/* Circular Sculpted Arcade Action Buttons (Enlarged for Confident Thumb Play) */
 .arc-btn {
   position: absolute;
   border-radius: 50%;
   pointer-events: auto;
   touch-action: none;
-  background: radial-gradient(circle at 35% 28%, rgba(30, 41, 59, 0.84), rgba(10, 15, 23, 0.86));
-  border: 2px solid rgba(203, 213, 225, 0.34);
+  background: radial-gradient(circle at 35% 28%, rgba(34, 46, 68, 0.86), rgba(10, 15, 24, 0.9));
+  border: 2.5px solid rgba(203, 213, 225, 0.38);
   color: var(--text-primary);
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 0;
+  gap: 1px;
   cursor: pointer;
   user-select: none;
   -webkit-user-select: none;
-  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.62);
+  box-shadow: 0 7px 18px rgba(0, 0, 0, 0.66), inset 0 1px 0 rgba(255, 255, 255, 0.12);
   transition: transform 0.06s ease, border-color 0.08s ease, background 0.08s ease;
 }
 
 .arc-btn strong {
   font-family: var(--font-display);
-  font-size: 16px;
+  font-size: 20px;
   font-weight: 900;
   line-height: 1;
   letter-spacing: 0.04em;
@@ -1398,89 +1490,89 @@ html, body {
 
 .arc-btn span {
   font-family: var(--font-mono);
-  font-size: 8.5px;
-  letter-spacing: 0.04em;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
   color: var(--text-secondary);
 }
 
 .arc-btn.pressed,
 .arc-btn:active {
-  transform: scale(0.90);
-  background: rgba(51, 65, 85, 0.94);
+  transform: scale(0.91);
+  background: rgba(56, 72, 98, 0.95);
   border-color: #ffffff;
 }
 
-/* Left Quick-Defense Arc Satellites */
-.arc-hop {
-  width: 48px; height: 48px;
-  left: 124px; bottom: 112px;
-  border-color: rgba(56, 232, 255, 0.65);
-}
-.arc-hop strong { font-size: 12px; color: #38e8ff; }
-
-.arc-duck {
-  width: 48px; height: 48px;
-  left: 152px; bottom: 60px;
-  border-color: rgba(255, 209, 102, 0.65);
-}
-.arc-duck strong { font-size: 12px; color: #ffd166; }
-
+/* Left Dedicated Guard Button Beside D-Pad */
 .arc-guard {
-  width: 54px; height: 54px;
-  left: 132px; bottom: 2px;
-  border-color: rgba(147, 197, 253, 0.6);
+  width: 68px;
+  height: 68px;
+  left: 172px;
+  bottom: 8px;
+  z-index: 3;
+  border-color: rgba(147, 197, 253, 0.68);
 }
-.arc-guard strong { font-size: 11px; color: #93c5fd; }
+.arc-guard strong { font-size: 13px; color: #93c5fd; }
 
-/* Right Thumb Curved Fighting Arcade Diamond */
+/* Right Thumb Enlarged Fighting Arcade Pad */
 .touch-right-zone {
   position: relative;
-  width: 214px;
-  height: 168px;
+  width: 266px;
+  height: 222px;
   pointer-events: none;
 }
 
 .arc-hook {
-  width: 66px; height: 66px;
-  right: 12px; bottom: 30px;
-  border-color: rgba(255, 160, 90, 0.68);
+  width: 82px;
+  height: 82px;
+  right: 6px;
+  bottom: 44px;
+  border-color: rgba(255, 160, 90, 0.78);
 }
-.arc-hook strong { font-size: 20px; }
+.arc-hook strong { font-size: 25px; }
 
 .arc-jab {
-  width: 58px; height: 58px;
-  right: 84px; bottom: 48px;
-  border-color: rgba(241, 245, 249, 0.45);
+  width: 76px;
+  height: 76px;
+  right: 98px;
+  bottom: 82px;
+  border-color: rgba(241, 245, 249, 0.56);
 }
-.arc-jab strong { font-size: 18px; }
+.arc-jab strong { font-size: 23px; }
 
 .arc-heavy {
-  width: 56px; height: 56px;
-  right: 10px; bottom: 104px;
-  border-color: rgba(239, 68, 68, 0.72);
+  width: 74px;
+  height: 74px;
+  right: 12px;
+  bottom: 138px;
+  border-color: rgba(239, 68, 68, 0.8);
 }
-.arc-heavy strong { font-size: 18px; color: #fca5a5; }
+.arc-heavy strong { font-size: 23px; color: #fca5a5; }
 
 .arc-sweep {
-  width: 52px; height: 52px;
-  right: 84px; bottom: -2px;
-  border-color: rgba(56, 232, 255, 0.55);
+  width: 72px;
+  height: 72px;
+  right: 96px;
+  bottom: 2px;
+  border-color: rgba(56, 232, 255, 0.65);
 }
-.arc-sweep strong { font-size: 15px; color: #7dd3fc; }
+.arc-sweep strong { font-size: 20px; color: #7dd3fc; }
 
 .arc-ex {
-  width: 58px; height: 58px;
-  right: 76px; bottom: 112px;
-  border-color: rgba(148, 163, 184, 0.32);
-  opacity: 0.62;
+  width: 72px;
+  height: 72px;
+  right: 178px;
+  bottom: 122px;
+  border-color: rgba(148, 163, 184, 0.42);
+  opacity: 0.72;
 }
 .arc-ex.ready {
   opacity: 1;
-  background: radial-gradient(circle at 35% 28%, rgba(220, 38, 38, 0.9), rgba(127, 29, 29, 0.92));
+  background: radial-gradient(circle at 35% 28%, rgba(220, 38, 38, 0.92), rgba(127, 29, 29, 0.94));
   border-color: #ffd166;
-  box-shadow: 0 0 18px rgba(255, 209, 102, 0.45);
+  box-shadow: 0 0 22px rgba(255, 209, 102, 0.52);
 }
-.arc-ex.ready strong { color: #ffd166; font-size: 18px; }
+.arc-ex.ready strong { color: #ffd166; font-size: 22px; }
 
 /* === PHONE LANDSCAPE & COMPACT VIEWPORT OVERRIDES === */
 @media (max-width: 920px), (max-height: 540px) {
@@ -1552,30 +1644,29 @@ html, body {
   .events-list { max-height: 215px; }
   .modal-footer { padding: 8px 14px; }
 
-  /* Scaled ergonomic thumb zones for compact landscape phone height */
-  .touch-left-zone { width: 186px; height: 146px; }
-  .vstick-base { width: 102px; height: 102px; }
-  .vstick-nub { width: 42px; height: 42px; }
-  .arc-hop { width: 42px; height: 42px; left: 108px; bottom: 98px; }
-  .arc-duck { width: 42px; height: 42px; left: 134px; bottom: 52px; }
-  .arc-guard { width: 48px; height: 48px; left: 114px; bottom: 2px; }
+  /* BIG Phone Landscape Controls: 152px 4-Way D-Pad + 64-76px Right Action Pad */
+  #mobile-touch-controls {
+    bottom: max(10px, env(safe-area-inset-bottom));
+    padding: 0 max(14px, env(safe-area-inset-left)) 0 max(14px, env(safe-area-inset-right));
+  }
+  .touch-left-zone { width: 222px; height: 156px; }
+  .dpad-cross { width: 152px; height: 152px; bottom: 2px; }
+  .dpad-arrow { font-size: 15px; }
+  .dpad-tag { font-size: 8.5px; }
+  .arc-guard { width: 64px; height: 64px; left: 158px; bottom: 4px; }
+  .arc-guard strong { font-size: 12px; }
 
-  .touch-right-zone { width: 186px; height: 148px; }
-  .arc-hook { width: 58px; height: 58px; right: 8px; bottom: 24px; }
-  .arc-jab { width: 52px; height: 52px; right: 72px; bottom: 40px; }
-  .arc-heavy { width: 50px; height: 50px; right: 6px; bottom: 90px; }
-  .arc-sweep { width: 46px; height: 46px; right: 72px; bottom: -2px; }
-  .arc-ex { width: 52px; height: 52px; right: 64px; bottom: 98px; }
-}
-
-.vstick-base.active {
-  border-color: rgba(255, 160, 90, 0.72);
-  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.65), inset 0 0 18px rgba(255, 123, 84, 0.18);
-}
-
-.vstick-base.active .vstick-nub {
-  border-color: #ffd166;
-  background: radial-gradient(circle at 35% 30%, #64748b, #334155 70%, #0f172a);
+  .touch-right-zone { width: 238px; height: 190px; }
+  .arc-hook { width: 76px; height: 76px; right: 4px; bottom: 32px; }
+  .arc-hook strong { font-size: 24px; }
+  .arc-jab { width: 70px; height: 70px; right: 88px; bottom: 76px; }
+  .arc-jab strong { font-size: 22px; }
+  .arc-heavy { width: 68px; height: 68px; right: 8px; bottom: 118px; }
+  .arc-heavy strong { font-size: 22px; }
+  .arc-sweep { width: 64px; height: 64px; right: 88px; bottom: 2px; }
+  .arc-sweep strong { font-size: 19px; }
+  .arc-ex { width: 66px; height: 66px; right: 164px; bottom: 108px; }
+  .arc-ex strong { font-size: 20px; }
 }
 
 /* Narrow Portrait Smartphone Overrides */
@@ -1604,19 +1695,24 @@ html, body {
     padding: 0 8px;
     bottom: max(18px, env(safe-area-inset-bottom));
   }
-  .touch-left-zone { width: 168px; height: 142px; }
-  .vstick-base { width: 92px; height: 92px; }
-  .vstick-nub { width: 38px; height: 38px; }
-  .arc-hop { width: 38px; height: 38px; left: 96px; bottom: 92px; }
-  .arc-duck { width: 38px; height: 38px; left: 120px; bottom: 48px; }
-  .arc-guard { width: 44px; height: 44px; left: 102px; bottom: 2px; }
+  .touch-left-zone { width: 170px; height: 182px; }
+  .dpad-cross { width: 138px; height: 138px; bottom: 2px; }
+  .dpad-arrow { font-size: 14px; }
+  .dpad-tag { font-size: 8px; }
+  .arc-guard { width: 56px; height: 56px; left: 112px; bottom: 122px; }
+  .arc-guard strong { font-size: 11px; }
 
-  .touch-right-zone { width: 170px; height: 142px; }
-  .arc-hook { width: 54px; height: 54px; right: 4px; bottom: 22px; }
-  .arc-jab { width: 48px; height: 48px; right: 64px; bottom: 38px; }
-  .arc-heavy { width: 46px; height: 46px; right: 4px; bottom: 84px; }
-  .arc-sweep { width: 44px; height: 44px; right: 64px; bottom: -2px; }
-  .arc-ex { width: 48px; height: 48px; right: 56px; bottom: 92px; }
+  .touch-right-zone { width: 158px; height: 208px; }
+  .arc-hook { width: 70px; height: 70px; right: 2px; bottom: 40px; }
+  .arc-hook strong { font-size: 22px; }
+  .arc-jab { width: 64px; height: 64px; right: 80px; bottom: 72px; }
+  .arc-jab strong { font-size: 20px; }
+  .arc-heavy { width: 62px; height: 62px; right: 4px; bottom: 122px; }
+  .arc-heavy strong { font-size: 20px; }
+  .arc-sweep { width: 60px; height: 60px; right: 80px; bottom: 2px; }
+  .arc-sweep strong { font-size: 18px; }
+  .arc-ex { width: 60px; height: 60px; right: 82px; bottom: 146px; }
+  .arc-ex strong { font-size: 18px; }
 }
 
 
@@ -1691,8 +1787,7 @@ html, body {
 
         <div class="dock-footer">
           <div class="combat-brief">
-            <strong>RULES OF ENGAGEMENT:</strong> Jab spam bounces off Colossus's Iron Guard &amp; Hyper-Armor. Read telegraphs →
-            <strong>Duck</strong> High/Mid, <strong>Hop</strong> Low, <strong>Slip</strong> Unblockable → punish Off-Balance with <strong>L→M→M→H→EX</strong>.
+            <strong>RULES OF ENGAGEMENT:</strong> Fight freely — bait &amp; <strong>Whiff Punish</strong>, break standing guard with <strong>2M Low</strong>, crush armor with <strong>H Fang</strong>, or <strong>Duck/Hop Slip</strong> heavy swings. Only mindless jab spam bounces off Iron Guard!
           </div>
           <div class="cta-group">
             <button type="button" id="btn-enter-training" class="btn-secondary">Training</button>
@@ -1846,18 +1941,26 @@ html, body {
         </div>
       </aside>
 
-      <!-- Ergonomic AAA Mobile Multi-Touch Controls: Left Floating Virtual Joystick + Defense Arc / Right Curved Arcade Diamond -->
+      <!-- Ergonomic AAA Mobile Multi-Touch Controls: Left 4-Way Fighting D-Pad + Guard / Right Enlarged Arcade Action Pad -->
       <div id="mobile-touch-controls" aria-label="Touch Controls">
         <div class="touch-left-zone">
-          <div id="vstick-base" class="vstick-base" aria-label="Movement and Slip Joystick">
-            <span class="vs-hint up">▲ HOP</span>
-            <span class="vs-hint down">▼ DUCK</span>
-            <span class="vs-hint left">◀</span>
-            <span class="vs-hint right">▶</span>
-            <div id="vstick-nub" class="vstick-nub"></div>
+          <div id="dpad-cross" class="dpad-cross" role="group" aria-label="4-Way Movement and Slip D-Pad">
+            <button type="button" class="dpad-arm dpad-up" data-dpad="UP" aria-label="Hop Slip">
+              <span class="dpad-arrow">▲</span>
+              <span class="dpad-tag">HOP</span>
+            </button>
+            <button type="button" class="dpad-arm dpad-left" data-dpad="LEFT" aria-label="Move Left">
+              <span class="dpad-arrow">◀</span>
+            </button>
+            <div class="dpad-center" aria-hidden="true"><span class="dpad-pivot"></span></div>
+            <button type="button" class="dpad-arm dpad-right" data-dpad="RIGHT" aria-label="Move Right">
+              <span class="dpad-arrow">▶</span>
+            </button>
+            <button type="button" class="dpad-arm dpad-down" data-dpad="DOWN" aria-label="Duck Slip">
+              <span class="dpad-tag">DUCK</span>
+              <span class="dpad-arrow">▼</span>
+            </button>
           </div>
-          <button type="button" class="arc-btn arc-hop" data-act="SLIP_HOP"><strong>HOP</strong><span>▲</span></button>
-          <button type="button" class="arc-btn arc-duck" data-act="SLIP_DUCK"><strong>DUCK</strong><span>▼</span></button>
           <button type="button" class="arc-btn arc-guard" data-act="GUARD"><strong>GUARD</strong><span>HOLD</span></button>
         </div>
 
@@ -2116,7 +2219,7 @@ html, body {
       focusGain: 12,
       focusCost: 0,
       tripsUnarmored: true,
-      cancels: ['EX']
+      cancels: ['HOOK', 'HEAVY', 'EX']
     },
     HEAVY: {
       id: 'HEAVY',
@@ -3279,7 +3382,9 @@ html, body {
         guardHoldFrames: 0,
         lastMoveId: null,
         repeatCount: 0,
-        intentWalkDir: 0
+        intentWalkDir: 0,
+        footsieMode: 'ADVANCE', // ADVANCE | BACKSTEP | SHIMMY | BAIT_PAUSE | PRESSURE
+        footsieTimer: 0
       };
     }
 
@@ -3381,7 +3486,7 @@ html, body {
       if (viper.state === 'SLIP_DUCK') visibleToken = 'DUCK';
       else if (viper.state === 'SLIP_HOP') visibleToken = 'HOP';
       else if (viper.state === 'GUARD') visibleToken = 'BLOCK';
-      else if (viper.state === 'ATTACK') visibleToken = 'JAB';
+      else if (viper.state === 'ATTACK' && (viper.moveId === 'JAB' || viper.jabChainCount >= 1)) visibleToken = 'JAB';
       else if (viper.isRetreating && viper.retreatFrames > 14) visibleToken = 'RETREAT';
 
       this.perceptionQueue.push({
@@ -3391,6 +3496,7 @@ html, body {
         token: visibleToken,
         viperState: viper.state,
         viperAttacking: viper.state === 'ATTACK',
+        viperJabSpamming: viper.state === 'ATTACK' && viper.moveId === 'JAB',
         viperWhiffingSlip:
           (viper.state === 'SLIP_DUCK' || viper.state === 'SLIP_HOP') &&
           !viper.slipConfirmedThisUse &&
@@ -3416,83 +3522,144 @@ html, body {
       }
 
       if (bb.decisionCooldown > 0) bb.decisionCooldown--;
+      if (bb.footsieTimer > 0) bb.footsieTimer--;
 
       const dirToViper = perceived.viperX < perceived.colossusX ? -1 : 1;
 
-      // 2. Active Iron Guard Counter-Measure against neutral poke spam!
+      // 2. Active Iron Guard Counter-Measure (organic duration + optional reversal or backstep!)
       if (bb.guardHoldFrames > 0) {
         bb.guardHoldFrames--;
         if (bb.guardHoldFrames === 0 && perceived.distance <= 215) {
-          // Immediately retaliate out of Iron Guard with an armored counter!
-          const counterMove = this._selectAttack(simState, perceived, true);
-          bb.decisionCooldown = this.difficulty === 'NOVICE' ? 30 : this.difficulty === 'STANDARD' ? 18 : 11;
-          return { moveDir: 0, guard: false, attackId: counterMove };
+          if (this._rand() < 0.72) {
+            const counterMove = this._selectAttack(simState, perceived, true);
+            bb.decisionCooldown = this.difficulty === 'NOVICE' ? 24 : this.difficulty === 'STANDARD' ? 16 : 11;
+            return { moveDir: 0, guard: false, attackId: counterMove };
+          } else {
+            // Occasionally backstep out of guard to reset neutral organically!
+            bb.footsieMode = 'BACKSTEP';
+            bb.footsieTimer = 18;
+            return { moveDir: -dirToViper, guard: false, attackId: null };
+          }
         }
         return { moveDir: 0, guard: true, attackId: null };
       }
 
-      // If Colossus just finished blocking or eating neutral pokes, immediately retaliate with Hyper-Armor!
+      // After blocking pokes, probabilistically retaliate or reset spacing (not 100% robotic!)
       if (colossus.counterReadyFrames > 0 && perceived.distance <= 220) {
         colossus.counterReadyFrames = 0;
-        const counterMove = this._selectAttack(simState, perceived, true);
-        bb.decisionCooldown = this.difficulty === 'NOVICE' ? 28 : this.difficulty === 'STANDARD' ? 16 : 10;
-        return { moveDir: 0, guard: false, attackId: counterMove };
+        if (bb.playerJabHabitWeight > 0.30 || this._rand() < 0.65) {
+          const counterMove = this._selectAttack(simState, perceived, true);
+          bb.decisionCooldown = this.difficulty === 'NOVICE' ? 24 : this.difficulty === 'STANDARD' ? 16 : 11;
+          return { moveDir: 0, guard: false, attackId: counterMove };
+        }
       }
 
-      // If Viper is aggressively poking at close range, either Iron Guard or Armor right through!
+      // Reactive Defense specifically punishes Jab Spam; leaves organic room for honest neutral pokes!
       if (perceived.viperAttacking && perceived.distance <= 178) {
         const jabBias = bb.playerJabHabitWeight;
-        if (jabBias > 0.28 || this._rand() < (this.difficulty === 'NOVICE' ? 0.35 : 0.72)) {
-          if (this._rand() < 0.48) {
-            // Raise Iron Guard briefly, then launch armored reversal!
-            bb.guardHoldFrames = 14;
-            bb.activeStrategy = 'Iron Guard → Reversal';
+        const reactChance = perceived.viperJabSpamming
+          ? (jabBias > 0.28 ? 0.82 : this.difficulty === 'NOVICE' ? 0.40 : 0.60)
+          : (jabBias > 0.36 ? 0.48 : this.difficulty === 'ADAPTIVE' ? 0.34 : 0.24);
+        if (this._rand() < reactChance) {
+          const roll = this._rand();
+          if (roll < 0.40) {
+            bb.guardHoldFrames = 10 + Math.floor(this._rand() * 10);
+            bb.activeStrategy = 'Iron Guard → Mixup';
             return { moveDir: 0, guard: true, attackId: null };
-          } else {
-            // Fire Hyper-Armored strike straight through Viper's jab!
-            const armorMove = jabBias > 0.36 ? (this._rand() < 0.55 ? 'HAYMAKER' : 'OVERDRIVE') : 'BACKHAND';
-            bb.activeStrategy = 'Armor Through Pokes ↑';
-            bb.decisionCooldown = this.difficulty === 'NOVICE' ? 28 : this.difficulty === 'STANDARD' ? 18 : 11;
+          } else if (roll < 0.84) {
+            const armorMove = jabBias > 0.34 ? (this._rand() < 0.58 ? 'HAYMAKER' : 'OVERDRIVE') : (this._rand() < 0.55 ? 'BACKHAND' : 'HAYMAKER');
+            bb.activeStrategy = 'Hyper-Armor Trade ↑';
+            bb.decisionCooldown = this.difficulty === 'NOVICE' ? 24 : this.difficulty === 'STANDARD' ? 16 : 11;
             return { moveDir: 0, guard: false, attackId: armorMove };
+          } else {
+            // Organic whiff-bait backstep!
+            bb.footsieMode = 'BACKSTEP';
+            bb.footsieTimer = 14;
+            bb.activeStrategy = 'Footsie Backstep';
+            return { moveDir: -dirToViper, guard: false, attackId: null };
           }
         }
       }
 
-      // Whiff-punish Viper if she blindly spammed a Slip!
-      if (perceived.viperWhiffingSlip && perceived.distance <= 225) {
-        const punMove = perceived.distance > 185 ? 'OVERDRIVE' : 'BACKHAND';
-        bb.activeStrategy = 'Whiff-Punish Slip';
-        bb.decisionCooldown = 16;
-        return { moveDir: 0, guard: false, attackId: punMove };
+      // Natural Probabilistic Whiff-Punish on blind Slips (never 100% robotic auto-trigger!)
+      if (perceived.viperWhiffingSlip && perceived.distance <= 215 && bb.decisionCooldown <= 6) {
+        const punChance = this.difficulty === 'NOVICE' ? 0.16 : this.difficulty === 'STANDARD' ? 0.28 : 0.44;
+        if (this._rand() < punChance) {
+          const punMove = perceived.distance > 180 ? 'SWEEP' : 'BACKHAND';
+          bb.activeStrategy = 'Punish Whiffed Slip';
+          bb.decisionCooldown = 14 + Math.floor(this._rand() * 12);
+          return { moveDir: 0, guard: false, attackId: punMove };
+        }
       }
 
-      // 3. Relentless Spacing & Range Pressure
-      const engageDist = bb.playerJabHabitWeight > 0.35 ? 210 : 196;
+      // 3. Organic Live Footsies & Dynamic Spacing (Walk in, Pressure, Shimmy, Occasional Backstep & Bait Pause!)
+      if (bb.footsieTimer <= 0) {
+        const r = this._rand();
+        if (perceived.distance > 235) {
+          bb.footsieMode = r < 0.86 ? 'ADVANCE' : 'BAIT_PAUSE';
+          bb.footsieTimer = 16 + Math.floor(this._rand() * 16);
+        } else if (perceived.distance < 135) {
+          if (r < 0.58) bb.footsieMode = 'PRESSURE';
+          else if (r < 0.80) bb.footsieMode = 'SHIMMY';
+          else bb.footsieMode = 'BACKSTEP';
+          bb.footsieTimer = 14 + Math.floor(this._rand() * 14);
+        } else {
+          if (r < 0.50) bb.footsieMode = 'ADVANCE';
+          else if (r < 0.72) bb.footsieMode = 'SHIMMY';
+          else if (r < 0.86) bb.footsieMode = 'BACKSTEP';
+          else bb.footsieMode = 'BAIT_PAUSE';
+          bb.footsieTimer = 14 + Math.floor(this._rand() * 18);
+        }
+      }
+
+      // Execute natural footsie motion when outside strike window OR waiting between exchanges
+      const engageDist = 190 + (bb.footsieMode === 'PRESSURE' ? 18 : 0);
       if (perceived.distance > engageDist) {
+        if (bb.footsieMode === 'BAIT_PAUSE' && perceived.distance < 270) {
+          bb.activeStrategy = 'Footsie Bait';
+          return { moveDir: 0, guard: false, attackId: null };
+        }
+        if (bb.footsieMode === 'BACKSTEP' && perceived.distance < 245 && Math.abs(colossus.x) < 420) {
+          bb.activeStrategy = 'Spacing Reset';
+          return { moveDir: -dirToViper, guard: false, attackId: null };
+        }
         bb.intentWalkDir = dirToViper;
         bb.activeStrategy = 'Closing Distance';
         return { moveDir: dirToViper, guard: false, attackId: null };
       }
 
-      // Inside strike range: short tactical cadence before launching mixup
+      // Inside strike range: organic rhythm — shimmer, micro-backstep, brief guard, or burst swing!
       if (bb.decisionCooldown > 0) {
-        if (perceived.distance > 168) {
-          return { moveDir: dirToViper, guard: false, attackId: null };
+        if (bb.footsieMode === 'BACKSTEP' && Math.abs(colossus.x) < 420) {
+          return { moveDir: -dirToViper, guard: false, attackId: null };
         }
-        // Hold Iron Guard briefly while resetting cadence against high-jab players!
-        if (bb.playerJabHabitWeight > 0.32 && bb.decisionCooldown > 4) {
+        if (bb.footsieMode === 'SHIMMY') {
+          const shimDir = bb.footsieTimer % 16 < 8 ? dirToViper : -dirToViper;
+          return { moveDir: shimDir, guard: false, attackId: null };
+        }
+        if (bb.playerJabHabitWeight > 0.34 && bb.decisionCooldown > 5 && this._rand() < 0.65) {
           return { moveDir: 0, guard: true, attackId: null };
+        }
+        if (perceived.distance > 165 && bb.footsieMode === 'ADVANCE') {
+          return { moveDir: dirToViper, guard: false, attackId: null };
         }
         return { moveDir: 0, guard: false, attackId: null };
       }
 
-      // 4. Behavior Tree Selector weighted by Multi-Markov Opponent Model
+      // 4. Behavior Tree Selector weighted by Multi-Markov Opponent Model + Organic Tempo Jitter
       const moveId = this._selectAttack(simState, perceived, false);
 
-      const baseCd =
-        this.difficulty === 'NOVICE' ? 22 : this.difficulty === 'STANDARD' ? 18 : 13;
-      const redlineBoost = simState.round >= 3 ? -4 : 0;
-      bb.decisionCooldown = Math.max(8, baseCd + redlineBoost + Math.floor(this._rand() * 12));
+      // Vary cadence organically: fast double-pressure burst (36% Adaptive) vs medium spacing vs patient bait!
+      const isBurst = this._rand() < (this.difficulty === 'ADAPTIVE' ? 0.36 : 0.22);
+      const baseCd = isBurst
+        ? 7
+        : this.difficulty === 'NOVICE'
+        ? 22
+        : this.difficulty === 'STANDARD'
+        ? 16
+        : 11;
+      const redlineBoost = simState.round >= 3 ? -3 : 0;
+      bb.decisionCooldown = Math.max(6, baseCd + redlineBoost + Math.floor(this._rand() * 17));
 
       return { moveDir: 0, guard: false, attackId: moveId };
     }
@@ -4173,7 +4340,8 @@ html, body {
       this.stepPaused = false;
       this.telemetry.reset();
       this.ai.setDifficulty(this.difficulty);
-      this.ai.reset(Date.now() & 0xffffff);
+      const seed = ((Date.now() ^ Math.floor(Math.random() * 0x7fffffff)) >>> 0) || 1337;
+      this.ai.reset(seed);
       this._initMatchState();
       this._beginRound(1);
     }
@@ -5156,9 +5324,11 @@ html, body {
 
       // 1. Check Colossus Startup Hyper-Armor (STRICT Blueprint Poise Math: 40–100 Poise vs 14 Poise Jab!)
       const colMove = c.state === 'ATTACK' && c.moveId ? C.COLOSSUS_MOVES[c.moveId] : null;
+      const isColossusRecovery =
+        colMove && c.stateFrame >= colMove.startup + colMove.active;
       const hasAttackArmor =
         colMove && c.stateFrame >= 1 && c.stateFrame < colMove.startup && c.poiseRemaining > 0;
-      const hasWakeupArmor = !isSlipCounter && c.wakeupArmorFrames > 0 && move.id !== 'EX';
+      const hasWakeupArmor = !isSlipCounter && c.wakeupArmorFrames > 0 && move.id !== 'EX' && move.id !== 'HEAVY';
 
       if (hasAttackArmor || hasWakeupArmor) {
         const poiseDmg = move.poise * art.poiseDamageMult;
@@ -5169,14 +5339,14 @@ html, body {
         }
         c.armorFlashFrames = 12;
 
-        const chipArmorDmg = Math.max(1, move.damage * 0.30 * redlineMult);
+        const chipArmorDmg = Math.max(1, move.damage * 0.34 * redlineMult);
         c.hp = Math.max(0, c.hp - chipArmorDmg);
-        v.focus = Math.min(v.maxFocus, v.focus + move.focusGain * 0.35 * art.focusGainMult);
+        v.focus = Math.min(v.maxFocus, v.focus + move.focusGain * 0.40 * art.focusGainMult);
 
         if (hasWakeupArmor || c.poiseRemaining > 0) {
           // Hyper-Armor ABSORBED the poke! Colossus powers straight through; Viper suffers steel recoil!
-          v.armorBounceLock = move.id === 'JAB' ? 8 : 6;
-          v.x -= v.facing * 24;
+          v.armorBounceLock = move.id === 'JAB' ? 8 : 5;
+          v.x -= v.facing * 22;
           this.hitstopFrames = 4;
           this._triggerCameraShake(4);
           this._spawnSparks(c.x - c.facing * 28, 130, 14, '#e2e8f0');
@@ -5188,17 +5358,12 @@ html, body {
             0.96
           );
           RS.Audio.playImpact({ weight: 0.9, isArmor: true });
-          // If wake-up armor absorbed a jab, Colossus immediately fires an armored counter!
-          if (hasWakeupArmor && c.state !== 'ATTACK') {
-            const revMove = this.round >= 2 && Math.random() < 0.35 ? 'FEINT_LOW' : 'BACKHAND';
-            this._startColossusAttack(revMove);
-          }
           if (!this.isTakeover) {
             this.telemetry.onViperHitColossus(this, chipArmorDmg, 1, false, true, false);
           }
           return;
         } else {
-          // Genuine POISE SHATTER (required full 40–100 Poise break, e.g. EX or Vengeance Core Heavy!)
+          // Genuine POISE SHATTER (e.g. Heavy 45 Poise vs Backhand 40 Poise, or EX / Vengeance Core!)
           c.state = 'OFF_BALANCE';
           c.stateFrame = 0;
           c.offBalanceFrames = 48;
@@ -5218,16 +5383,58 @@ html, body {
         }
       }
 
-      // 2. Colossus Neutral IRON GUARD (blocks neutral jab-mash strings & primes Armored Reversal!)
-      const autoBraceGuard = !isSlipCounter && c.neutralHitsTaken >= 2 && move.id !== 'EX';
-      if (!isSlipCounter && (c.state === 'GUARD' || autoBraceGuard) && move.id !== 'EX') {
+      // 2. Colossus Neutral IRON GUARD (crushes mindless Jab spam, but 2M Low Sweep BREAKS it & H Heavy CRUSHES it!)
+      const isJabSpamTrigger = !isSlipCounter && !isColossusRecovery && (v.jabChainCount >= 2 || (move.id === 'JAB' && c.neutralHitsTaken >= 2));
+      const colossusBlocking = !isSlipCounter && !isColossusRecovery && (c.state === 'GUARD' || isJabSpamTrigger);
+
+      if (colossusBlocking && move.id !== 'EX') {
+        // 2M LOW SWEEP cracks Colossus's standing Iron Guard cleanly -> real mixup opener!
+        if (move.id === 'SWEEP') {
+          c.state = 'HITSTUN';
+          c.stateFrame = 0;
+          c.hitstunFrames = 26;
+          c.counterReadyFrames = 0;
+          c.armorFlashFrames = 0;
+          this.ai.blackboard.guardHoldFrames = 0;
+          const breakDmg = Math.max(1, move.damage * 1.15 * redlineMult * art.comboDamageMult * C.getGutsMultiplier('colossus', c.hp / c.maxHp));
+          c.hp = Math.max(0, c.hp - breakDmg);
+          v.comboHits++;
+          v.comboDamage += breakDmg;
+          v.comboDisplayTimer = 78;
+          v.focus = Math.min(v.maxFocus, v.focus + move.focusGain * art.focusGainMult);
+          this._applyPushbackWithCornerTransfer(c, v, v.facing * 26);
+          this.hitstopFrames = 8;
+          this._triggerCameraShake(6);
+          this._spawnSparks(c.x - c.facing * 24, 38, 18, '#38e8ff');
+          this._addFloatingText(c.x, 210, `LOW GUARD BREAK! -${Math.round(breakDmg)}`, '#38e8ff', 1.16);
+          RS.Audio.playImpact({ weight: 1.25, isCounter: true });
+          return;
+        }
+
+        // H HEAVY FANG crushes Iron Guard with heavy chip & safe pushback (no Viper recoil!)
+        if (move.id === 'HEAVY') {
+          c.state = 'IDLE';
+          c.counterReadyFrames = 0;
+          this.ai.blackboard.guardHoldFrames = 0;
+          const crushDmg = Math.max(1, move.damage * 0.45 * redlineMult);
+          c.hp = Math.max(0, c.hp - crushDmg);
+          v.focus = Math.min(v.maxFocus, v.focus + 10 * art.focusGainMult);
+          this._applyPushbackWithCornerTransfer(c, v, v.facing * 44);
+          this.hitstopFrames = 7;
+          this._triggerCameraShake(6);
+          this._spawnSparks(c.x - c.facing * 28, 130, 18, '#fbbf24');
+          this._addFloatingText(c.x, 224, `GUARD CRUSH! -${Math.round(crushDmg)}`, '#fbbf24', 1.08);
+          RS.Audio.playImpact({ weight: 1.2, isBlock: true, isArmor: true });
+          return;
+        }
+
+        // Light Jabs & repeated pokes bounce cleanly off Iron Guard!
         c.state = 'GUARD';
         c.armorFlashFrames = 8;
-        c.counterReadyFrames = 22;
+        c.counterReadyFrames = 18;
         const guardChip = Math.max(1, move.damage * 0.18 * redlineMult);
         c.hp = Math.max(0, c.hp - guardChip);
-        // Strong steel pushback knocks Viper out of mash range!
-        v.x -= v.facing * 42;
+        v.x -= v.facing * 38;
         v.armorBounceLock = 7;
         v.neutralChainHits = C.STATS.NEUTRAL_CHAIN_CAP;
         this.hitstopFrames = 5;
@@ -5238,13 +5445,17 @@ html, body {
         return;
       }
 
-      // 3. Clean Hit on Colossus (Neutral Poke or Full Guided Slip Counter!)
-      if (isSlipCounter) v.slipCounterActive = true;
+      // 3. Clean Hit on Colossus (Neutral Mixup, Footsie WHIFF PUNISH!, or Full Guided Slip Counter!)
+      const isWhiffPunish = !isSlipCounter && isColossusRecovery;
+      const isEnhancedCounter = isSlipCounter || isWhiffPunish;
+      if (isEnhancedCounter) v.slipCounterActive = true;
 
       const hitIndex = v.comboHits;
-      const proration = C.getComboScale(hitIndex, isSlipCounter, move.damage);
+      const proration = C.getComboScale(hitIndex, isEnhancedCounter, move.damage);
       const artDmgMult = isSlipCounter
         ? art.slipCounterMult * art.comboDamageMult
+        : isWhiffPunish
+        ? 1.25 * art.comboDamageMult
         : art.comboDamageMult;
       const guts = C.getGutsMultiplier('colossus', c.hp / c.maxHp);
 
@@ -5260,19 +5471,24 @@ html, body {
         v.focus = Math.min(v.maxFocus, v.focus + move.focusGain * art.focusGainMult);
       }
 
-      // Distinct Neutral vs Slip Counter hitstun & pushback!
-      const isFinisher = isSlipCounter && (v.comboHits >= 5 || move.id === 'EX');
+      if (isWhiffPunish) {
+        this._addFloatingText(c.x, 240, 'WHIFF PUNISH!', '#fbbf24', 1.18);
+        this._spawnSparks(c.x, 130, 18, '#fbbf24');
+      }
+
+      // Distinct Neutral vs Counter/Whiff-Punish hitstun & pushback!
+      const isFinisher = isEnhancedCounter && (v.comboHits >= 5 || move.id === 'EX');
       let appliedHitstun;
       let pushScale;
-      if (isSlipCounter) {
-        appliedHitstun = isFinisher ? 18 : Math.max(12, move.hitstun - Math.max(0, v.comboHits - 4) * 3);
+      if (isEnhancedCounter) {
+        appliedHitstun = isFinisher ? 18 : Math.max(14, move.hitstun - Math.max(0, v.comboHits - 4) * 3);
         pushScale = isFinisher ? 1.85 : 1 + Math.max(0, v.comboHits - 3) * 0.22;
       } else {
-        // Short neutral hitstun + higher pushback so neutral pokes are quick checks, NEVER infinites!
+        // Real 3-hit neutral mixup combos connect cleanly (L->M->H / 2M->M->H), while jab spam still caps!
         c.neutralHitsTaken++;
         c.neutralHitDecay = 65;
-        appliedHitstun = Math.min(12, Math.max(8, move.hitstun - 6));
-        pushScale = 1.65 + c.neutralHitsTaken * 0.35;
+        appliedHitstun = Math.min(18, Math.max(11, move.hitstun - 3));
+        pushScale = move.id === 'JAB' ? 1.55 + c.neutralHitsTaken * 0.30 : 1.12;
       }
       this._applyPushbackWithCornerTransfer(c, v, v.facing * move.pushback * pushScale);
 
@@ -8407,12 +8623,19 @@ html, body {
       handleCombatKeyUp(e.code);
     });
 
-    // === MULTI-TOUCH MOBILE ARCADE PAD, VIRTUAL JOYSTICK & CLICKABLE CHIPS ===
+    // === MULTI-TOUCH MOBILE ARCADE PAD, 4-WAY FIGHTING D-PAD & CLICKABLE CHIPS ===
     const gameShell = document.getElementById('game-shell');
     const btnTouchToggle = document.getElementById('btn-touch-toggle');
     const touchExBtn = document.getElementById('touch-ex-btn');
-    const vstickBase = document.getElementById('vstick-base');
-    const vstickNub = document.getElementById('vstick-nub');
+    const dpadCross = document.getElementById('dpad-cross');
+    const dpadArms = dpadCross
+      ? {
+          UP: dpadCross.querySelector('[data-dpad="UP"]'),
+          DOWN: dpadCross.querySelector('[data-dpad="DOWN"]'),
+          LEFT: dpadCross.querySelector('[data-dpad="LEFT"]'),
+          RIGHT: dpadCross.querySelector('[data-dpad="RIGHT"]')
+        }
+      : {};
 
     function setTouchMode(enabled) {
       gameShell.classList.toggle('touch-mode', !!enabled);
@@ -8436,21 +8659,20 @@ html, body {
       });
     }
 
-    // Track active pointer IDs per hold-action + Virtual Joystick state so multi-touch never sticks!
+    // Track active pointer IDs per hold-action + 4-Way D-Pad state so multi-touch never sticks!
     const holdPointers = { LEFT: new Set(), RIGHT: new Set(), GUARD: new Set() };
-    const vstick = {
+    const dpad = {
       pointerId: null,
+      activeDir: null,
       left: false,
-      right: false,
-      flickUpLatched: false,
-      flickDownLatched: false
+      right: false
     };
 
     function syncHoldInputs() {
       engine.input.left =
-        vstick.left || holdPointers.LEFT.size > 0 || keysDown.has('KeyA') || keysDown.has('ArrowLeft');
+        dpad.left || holdPointers.LEFT.size > 0 || keysDown.has('KeyA') || keysDown.has('ArrowLeft');
       engine.input.right =
-        vstick.right || holdPointers.RIGHT.size > 0 || keysDown.has('KeyD') || keysDown.has('ArrowRight');
+        dpad.right || holdPointers.RIGHT.size > 0 || keysDown.has('KeyD') || keysDown.has('ArrowRight');
       engine.input.guard =
         holdPointers.GUARD.size > 0 ||
         keysDown.has('ShiftLeft') ||
@@ -8458,91 +8680,84 @@ html, body {
         keysDown.has('Space');
     }
 
-    function resetVirtualStick() {
-      vstick.pointerId = null;
-      vstick.left = false;
-      vstick.right = false;
-      vstick.flickUpLatched = false;
-      vstick.flickDownLatched = false;
-      if (vstickNub) vstickNub.style.transform = 'translate(0px, 0px)';
-      if (vstickBase) vstickBase.classList.remove('active');
-      syncHoldInputs();
-    }
+    function setDpadDirection(dir) {
+      const prev = dpad.activeDir;
+      dpad.activeDir = dir;
+      dpad.left = dir === 'LEFT';
+      dpad.right = dir === 'RIGHT';
 
-    function updateVirtualStick(clientX, clientY) {
-      if (!vstickBase || !vstickNub) return;
-      const rect = vstickBase.getBoundingClientRect();
-      const cx = rect.left + rect.width * 0.5;
-      const cy = rect.top + rect.height * 0.5;
-      const maxR = Math.max(24, rect.width * 0.31);
-
-      let dx = clientX - cx;
-      let dy = clientY - cy;
-      const dist = Math.hypot(dx, dy);
-      if (dist > maxR) {
-        const s = maxR / dist;
-        dx *= s;
-        dy *= s;
-      }
-      vstickNub.style.transform = `translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px)`;
-
-      // Horizontal walk deadzone
-      const deadX = Math.max(11, maxR * 0.34);
-      vstick.left = dx < -deadX;
-      vstick.right = dx > deadX;
-
-      // Vertical quick-flick Guided Slips (latched until thumb returns near center)
-      const flickY = Math.max(20, maxR * 0.66);
-      const resetY = flickY * 0.42;
-      if (dy < -flickY) {
-        if (!vstick.flickUpLatched) {
-          vstick.flickUpLatched = true;
-          engine.queueAction('SLIP_HOP');
+      for (const key of ['UP', 'DOWN', 'LEFT', 'RIGHT']) {
+        if (dpadArms[key]) {
+          dpadArms[key].classList.toggle('pressed', key === dir);
         }
-      } else if (dy > -resetY) {
-        vstick.flickUpLatched = false;
       }
 
-      if (dy > flickY) {
-        if (!vstick.flickDownLatched) {
-          vstick.flickDownLatched = true;
+      if (dir !== prev) {
+        if (dir === 'UP') {
+          engine.queueAction('SLIP_HOP');
+        } else if (dir === 'DOWN') {
           engine.queueAction('SLIP_DUCK');
         }
-      } else if (dy < resetY) {
-        vstick.flickDownLatched = false;
       }
-
       syncHoldInputs();
     }
 
-    if (vstickBase) {
-      vstickBase.addEventListener('pointerdown', (ev) => {
+    function resetDpad() {
+      dpad.pointerId = null;
+      if (dpadCross) dpadCross.classList.remove('active');
+      setDpadDirection(null);
+    }
+
+    function computeDpadDirection(clientX, clientY, targetEl) {
+      if (targetEl && targetEl.closest) {
+        const directArm = targetEl.closest('[data-dpad]');
+        if (directArm && directArm.dataset.dpad) {
+          return directArm.dataset.dpad;
+        }
+      }
+      if (!dpadCross) return null;
+      const rect = dpadCross.getBoundingClientRect();
+      const cx = rect.left + rect.width * 0.5;
+      const cy = rect.top + rect.height * 0.5;
+      const dx = clientX - cx;
+      const dy = clientY - cy;
+      const deadzone = Math.max(10, rect.width * 0.08);
+      if (Math.hypot(dx, dy) < deadzone) return null;
+      if (Math.abs(dx) >= Math.abs(dy)) {
+        return dx < 0 ? 'LEFT' : 'RIGHT';
+      }
+      return dy < 0 ? 'UP' : 'DOWN';
+    }
+
+    if (dpadCross) {
+      dpadCross.addEventListener('pointerdown', (ev) => {
         ev.preventDefault();
         RS.Audio.unlock();
         if (engine.mode === 'TAKEOVER_READY' && engine.takeoverCountdown === 0) {
           engine.resumeTakeoverLive();
         }
-        vstick.pointerId = ev.pointerId;
-        vstickBase.classList.add('active');
+        dpad.pointerId = ev.pointerId;
+        dpadCross.classList.add('active');
         try {
-          vstickBase.setPointerCapture(ev.pointerId);
+          dpadCross.setPointerCapture(ev.pointerId);
         } catch (_e) {}
-        updateVirtualStick(ev.clientX, ev.clientY);
+        setDpadDirection(computeDpadDirection(ev.clientX, ev.clientY, ev.target));
       });
 
-      vstickBase.addEventListener('pointermove', (ev) => {
-        if (vstick.pointerId !== ev.pointerId) return;
+      dpadCross.addEventListener('pointermove', (ev) => {
+        if (dpad.pointerId !== ev.pointerId) return;
         ev.preventDefault();
-        updateVirtualStick(ev.clientX, ev.clientY);
+        // Use geometric vector on slide so thumb-rolling across arms works smoothly even outside arm edges
+        setDpadDirection(computeDpadDirection(ev.clientX, ev.clientY, null));
       });
 
-      const endStick = (ev) => {
-        if (vstick.pointerId !== ev.pointerId) return;
-        resetVirtualStick();
+      const endDpad = (ev) => {
+        if (dpad.pointerId !== ev.pointerId) return;
+        resetDpad();
       };
-      vstickBase.addEventListener('pointerup', endStick);
-      vstickBase.addEventListener('pointercancel', endStick);
-      vstickBase.addEventListener('lostpointercapture', endStick);
+      dpadCross.addEventListener('pointerup', endDpad);
+      dpadCross.addEventListener('pointercancel', endDpad);
+      dpadCross.addEventListener('lostpointercapture', endDpad);
     }
 
     window.addEventListener('blur', () => {
@@ -8550,7 +8765,7 @@ html, body {
       holdPointers.LEFT.clear();
       holdPointers.RIGHT.clear();
       holdPointers.GUARD.clear();
-      resetVirtualStick();
+      resetDpad();
     });
 
     document.querySelectorAll('[data-act]').forEach((el) => {

@@ -41,7 +41,9 @@
         guardHoldFrames: 0,
         lastMoveId: null,
         repeatCount: 0,
-        intentWalkDir: 0
+        intentWalkDir: 0,
+        footsieMode: 'ADVANCE', // ADVANCE | BACKSTEP | SHIMMY | BAIT_PAUSE | PRESSURE
+        footsieTimer: 0
       };
     }
 
@@ -143,7 +145,7 @@
       if (viper.state === 'SLIP_DUCK') visibleToken = 'DUCK';
       else if (viper.state === 'SLIP_HOP') visibleToken = 'HOP';
       else if (viper.state === 'GUARD') visibleToken = 'BLOCK';
-      else if (viper.state === 'ATTACK') visibleToken = 'JAB';
+      else if (viper.state === 'ATTACK' && (viper.moveId === 'JAB' || viper.jabChainCount >= 1)) visibleToken = 'JAB';
       else if (viper.isRetreating && viper.retreatFrames > 14) visibleToken = 'RETREAT';
 
       this.perceptionQueue.push({
@@ -153,6 +155,7 @@
         token: visibleToken,
         viperState: viper.state,
         viperAttacking: viper.state === 'ATTACK',
+        viperJabSpamming: viper.state === 'ATTACK' && viper.moveId === 'JAB',
         viperWhiffingSlip:
           (viper.state === 'SLIP_DUCK' || viper.state === 'SLIP_HOP') &&
           !viper.slipConfirmedThisUse &&
@@ -178,83 +181,144 @@
       }
 
       if (bb.decisionCooldown > 0) bb.decisionCooldown--;
+      if (bb.footsieTimer > 0) bb.footsieTimer--;
 
       const dirToViper = perceived.viperX < perceived.colossusX ? -1 : 1;
 
-      // 2. Active Iron Guard Counter-Measure against neutral poke spam!
+      // 2. Active Iron Guard Counter-Measure (organic duration + optional reversal or backstep!)
       if (bb.guardHoldFrames > 0) {
         bb.guardHoldFrames--;
         if (bb.guardHoldFrames === 0 && perceived.distance <= 215) {
-          // Immediately retaliate out of Iron Guard with an armored counter!
-          const counterMove = this._selectAttack(simState, perceived, true);
-          bb.decisionCooldown = this.difficulty === 'NOVICE' ? 30 : this.difficulty === 'STANDARD' ? 18 : 11;
-          return { moveDir: 0, guard: false, attackId: counterMove };
+          if (this._rand() < 0.72) {
+            const counterMove = this._selectAttack(simState, perceived, true);
+            bb.decisionCooldown = this.difficulty === 'NOVICE' ? 24 : this.difficulty === 'STANDARD' ? 16 : 11;
+            return { moveDir: 0, guard: false, attackId: counterMove };
+          } else {
+            // Occasionally backstep out of guard to reset neutral organically!
+            bb.footsieMode = 'BACKSTEP';
+            bb.footsieTimer = 18;
+            return { moveDir: -dirToViper, guard: false, attackId: null };
+          }
         }
         return { moveDir: 0, guard: true, attackId: null };
       }
 
-      // If Colossus just finished blocking or eating neutral pokes, immediately retaliate with Hyper-Armor!
+      // After blocking pokes, probabilistically retaliate or reset spacing (not 100% robotic!)
       if (colossus.counterReadyFrames > 0 && perceived.distance <= 220) {
         colossus.counterReadyFrames = 0;
-        const counterMove = this._selectAttack(simState, perceived, true);
-        bb.decisionCooldown = this.difficulty === 'NOVICE' ? 28 : this.difficulty === 'STANDARD' ? 16 : 10;
-        return { moveDir: 0, guard: false, attackId: counterMove };
+        if (bb.playerJabHabitWeight > 0.30 || this._rand() < 0.65) {
+          const counterMove = this._selectAttack(simState, perceived, true);
+          bb.decisionCooldown = this.difficulty === 'NOVICE' ? 24 : this.difficulty === 'STANDARD' ? 16 : 11;
+          return { moveDir: 0, guard: false, attackId: counterMove };
+        }
       }
 
-      // If Viper is aggressively poking at close range, either Iron Guard or Armor right through!
+      // Reactive Defense specifically punishes Jab Spam; leaves organic room for honest neutral pokes!
       if (perceived.viperAttacking && perceived.distance <= 178) {
         const jabBias = bb.playerJabHabitWeight;
-        if (jabBias > 0.28 || this._rand() < (this.difficulty === 'NOVICE' ? 0.35 : 0.72)) {
-          if (this._rand() < 0.48) {
-            // Raise Iron Guard briefly, then launch armored reversal!
-            bb.guardHoldFrames = 14;
-            bb.activeStrategy = 'Iron Guard → Reversal';
+        const reactChance = perceived.viperJabSpamming
+          ? (jabBias > 0.28 ? 0.82 : this.difficulty === 'NOVICE' ? 0.40 : 0.60)
+          : (jabBias > 0.36 ? 0.48 : this.difficulty === 'ADAPTIVE' ? 0.34 : 0.24);
+        if (this._rand() < reactChance) {
+          const roll = this._rand();
+          if (roll < 0.40) {
+            bb.guardHoldFrames = 10 + Math.floor(this._rand() * 10);
+            bb.activeStrategy = 'Iron Guard → Mixup';
             return { moveDir: 0, guard: true, attackId: null };
-          } else {
-            // Fire Hyper-Armored strike straight through Viper's jab!
-            const armorMove = jabBias > 0.36 ? (this._rand() < 0.55 ? 'HAYMAKER' : 'OVERDRIVE') : 'BACKHAND';
-            bb.activeStrategy = 'Armor Through Pokes ↑';
-            bb.decisionCooldown = this.difficulty === 'NOVICE' ? 28 : this.difficulty === 'STANDARD' ? 18 : 11;
+          } else if (roll < 0.84) {
+            const armorMove = jabBias > 0.34 ? (this._rand() < 0.58 ? 'HAYMAKER' : 'OVERDRIVE') : (this._rand() < 0.55 ? 'BACKHAND' : 'HAYMAKER');
+            bb.activeStrategy = 'Hyper-Armor Trade ↑';
+            bb.decisionCooldown = this.difficulty === 'NOVICE' ? 24 : this.difficulty === 'STANDARD' ? 16 : 11;
             return { moveDir: 0, guard: false, attackId: armorMove };
+          } else {
+            // Organic whiff-bait backstep!
+            bb.footsieMode = 'BACKSTEP';
+            bb.footsieTimer = 14;
+            bb.activeStrategy = 'Footsie Backstep';
+            return { moveDir: -dirToViper, guard: false, attackId: null };
           }
         }
       }
 
-      // Whiff-punish Viper if she blindly spammed a Slip!
-      if (perceived.viperWhiffingSlip && perceived.distance <= 225) {
-        const punMove = perceived.distance > 185 ? 'OVERDRIVE' : 'BACKHAND';
-        bb.activeStrategy = 'Whiff-Punish Slip';
-        bb.decisionCooldown = 16;
-        return { moveDir: 0, guard: false, attackId: punMove };
+      // Natural Probabilistic Whiff-Punish on blind Slips (never 100% robotic auto-trigger!)
+      if (perceived.viperWhiffingSlip && perceived.distance <= 215 && bb.decisionCooldown <= 6) {
+        const punChance = this.difficulty === 'NOVICE' ? 0.16 : this.difficulty === 'STANDARD' ? 0.28 : 0.44;
+        if (this._rand() < punChance) {
+          const punMove = perceived.distance > 180 ? 'SWEEP' : 'BACKHAND';
+          bb.activeStrategy = 'Punish Whiffed Slip';
+          bb.decisionCooldown = 14 + Math.floor(this._rand() * 12);
+          return { moveDir: 0, guard: false, attackId: punMove };
+        }
       }
 
-      // 3. Relentless Spacing & Range Pressure
-      const engageDist = bb.playerJabHabitWeight > 0.35 ? 210 : 196;
+      // 3. Organic Live Footsies & Dynamic Spacing (Walk in, Pressure, Shimmy, Occasional Backstep & Bait Pause!)
+      if (bb.footsieTimer <= 0) {
+        const r = this._rand();
+        if (perceived.distance > 235) {
+          bb.footsieMode = r < 0.86 ? 'ADVANCE' : 'BAIT_PAUSE';
+          bb.footsieTimer = 16 + Math.floor(this._rand() * 16);
+        } else if (perceived.distance < 135) {
+          if (r < 0.58) bb.footsieMode = 'PRESSURE';
+          else if (r < 0.80) bb.footsieMode = 'SHIMMY';
+          else bb.footsieMode = 'BACKSTEP';
+          bb.footsieTimer = 14 + Math.floor(this._rand() * 14);
+        } else {
+          if (r < 0.50) bb.footsieMode = 'ADVANCE';
+          else if (r < 0.72) bb.footsieMode = 'SHIMMY';
+          else if (r < 0.86) bb.footsieMode = 'BACKSTEP';
+          else bb.footsieMode = 'BAIT_PAUSE';
+          bb.footsieTimer = 14 + Math.floor(this._rand() * 18);
+        }
+      }
+
+      // Execute natural footsie motion when outside strike window OR waiting between exchanges
+      const engageDist = 190 + (bb.footsieMode === 'PRESSURE' ? 18 : 0);
       if (perceived.distance > engageDist) {
+        if (bb.footsieMode === 'BAIT_PAUSE' && perceived.distance < 270) {
+          bb.activeStrategy = 'Footsie Bait';
+          return { moveDir: 0, guard: false, attackId: null };
+        }
+        if (bb.footsieMode === 'BACKSTEP' && perceived.distance < 245 && Math.abs(colossus.x) < 420) {
+          bb.activeStrategy = 'Spacing Reset';
+          return { moveDir: -dirToViper, guard: false, attackId: null };
+        }
         bb.intentWalkDir = dirToViper;
         bb.activeStrategy = 'Closing Distance';
         return { moveDir: dirToViper, guard: false, attackId: null };
       }
 
-      // Inside strike range: short tactical cadence before launching mixup
+      // Inside strike range: organic rhythm — shimmer, micro-backstep, brief guard, or burst swing!
       if (bb.decisionCooldown > 0) {
-        if (perceived.distance > 168) {
-          return { moveDir: dirToViper, guard: false, attackId: null };
+        if (bb.footsieMode === 'BACKSTEP' && Math.abs(colossus.x) < 420) {
+          return { moveDir: -dirToViper, guard: false, attackId: null };
         }
-        // Hold Iron Guard briefly while resetting cadence against high-jab players!
-        if (bb.playerJabHabitWeight > 0.32 && bb.decisionCooldown > 4) {
+        if (bb.footsieMode === 'SHIMMY') {
+          const shimDir = bb.footsieTimer % 16 < 8 ? dirToViper : -dirToViper;
+          return { moveDir: shimDir, guard: false, attackId: null };
+        }
+        if (bb.playerJabHabitWeight > 0.34 && bb.decisionCooldown > 5 && this._rand() < 0.65) {
           return { moveDir: 0, guard: true, attackId: null };
+        }
+        if (perceived.distance > 165 && bb.footsieMode === 'ADVANCE') {
+          return { moveDir: dirToViper, guard: false, attackId: null };
         }
         return { moveDir: 0, guard: false, attackId: null };
       }
 
-      // 4. Behavior Tree Selector weighted by Multi-Markov Opponent Model
+      // 4. Behavior Tree Selector weighted by Multi-Markov Opponent Model + Organic Tempo Jitter
       const moveId = this._selectAttack(simState, perceived, false);
 
-      const baseCd =
-        this.difficulty === 'NOVICE' ? 22 : this.difficulty === 'STANDARD' ? 18 : 13;
-      const redlineBoost = simState.round >= 3 ? -4 : 0;
-      bb.decisionCooldown = Math.max(8, baseCd + redlineBoost + Math.floor(this._rand() * 12));
+      // Vary cadence organically: fast double-pressure burst (36% Adaptive) vs medium spacing vs patient bait!
+      const isBurst = this._rand() < (this.difficulty === 'ADAPTIVE' ? 0.36 : 0.22);
+      const baseCd = isBurst
+        ? 7
+        : this.difficulty === 'NOVICE'
+        ? 22
+        : this.difficulty === 'STANDARD'
+        ? 16
+        : 11;
+      const redlineBoost = simState.round >= 3 ? -3 : 0;
+      bb.decisionCooldown = Math.max(6, baseCd + redlineBoost + Math.floor(this._rand() * 17));
 
       return { moveDir: 0, guard: false, attackId: moveId };
     }

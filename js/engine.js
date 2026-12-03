@@ -208,7 +208,8 @@
       this.stepPaused = false;
       this.telemetry.reset();
       this.ai.setDifficulty(this.difficulty);
-      this.ai.reset(Date.now() & 0xffffff);
+      const seed = ((Date.now() ^ Math.floor(Math.random() * 0x7fffffff)) >>> 0) || 1337;
+      this.ai.reset(seed);
       this._initMatchState();
       this._beginRound(1);
     }
@@ -1191,9 +1192,11 @@
 
       // 1. Check Colossus Startup Hyper-Armor (STRICT Blueprint Poise Math: 40–100 Poise vs 14 Poise Jab!)
       const colMove = c.state === 'ATTACK' && c.moveId ? C.COLOSSUS_MOVES[c.moveId] : null;
+      const isColossusRecovery =
+        colMove && c.stateFrame >= colMove.startup + colMove.active;
       const hasAttackArmor =
         colMove && c.stateFrame >= 1 && c.stateFrame < colMove.startup && c.poiseRemaining > 0;
-      const hasWakeupArmor = !isSlipCounter && c.wakeupArmorFrames > 0 && move.id !== 'EX';
+      const hasWakeupArmor = !isSlipCounter && c.wakeupArmorFrames > 0 && move.id !== 'EX' && move.id !== 'HEAVY';
 
       if (hasAttackArmor || hasWakeupArmor) {
         const poiseDmg = move.poise * art.poiseDamageMult;
@@ -1204,14 +1207,14 @@
         }
         c.armorFlashFrames = 12;
 
-        const chipArmorDmg = Math.max(1, move.damage * 0.30 * redlineMult);
+        const chipArmorDmg = Math.max(1, move.damage * 0.34 * redlineMult);
         c.hp = Math.max(0, c.hp - chipArmorDmg);
-        v.focus = Math.min(v.maxFocus, v.focus + move.focusGain * 0.35 * art.focusGainMult);
+        v.focus = Math.min(v.maxFocus, v.focus + move.focusGain * 0.40 * art.focusGainMult);
 
         if (hasWakeupArmor || c.poiseRemaining > 0) {
           // Hyper-Armor ABSORBED the poke! Colossus powers straight through; Viper suffers steel recoil!
-          v.armorBounceLock = move.id === 'JAB' ? 8 : 6;
-          v.x -= v.facing * 24;
+          v.armorBounceLock = move.id === 'JAB' ? 8 : 5;
+          v.x -= v.facing * 22;
           this.hitstopFrames = 4;
           this._triggerCameraShake(4);
           this._spawnSparks(c.x - c.facing * 28, 130, 14, '#e2e8f0');
@@ -1223,17 +1226,12 @@
             0.96
           );
           RS.Audio.playImpact({ weight: 0.9, isArmor: true });
-          // If wake-up armor absorbed a jab, Colossus immediately fires an armored counter!
-          if (hasWakeupArmor && c.state !== 'ATTACK') {
-            const revMove = this.round >= 2 && Math.random() < 0.35 ? 'FEINT_LOW' : 'BACKHAND';
-            this._startColossusAttack(revMove);
-          }
           if (!this.isTakeover) {
             this.telemetry.onViperHitColossus(this, chipArmorDmg, 1, false, true, false);
           }
           return;
         } else {
-          // Genuine POISE SHATTER (required full 40–100 Poise break, e.g. EX or Vengeance Core Heavy!)
+          // Genuine POISE SHATTER (e.g. Heavy 45 Poise vs Backhand 40 Poise, or EX / Vengeance Core!)
           c.state = 'OFF_BALANCE';
           c.stateFrame = 0;
           c.offBalanceFrames = 48;
@@ -1253,16 +1251,58 @@
         }
       }
 
-      // 2. Colossus Neutral IRON GUARD (blocks neutral jab-mash strings & primes Armored Reversal!)
-      const autoBraceGuard = !isSlipCounter && c.neutralHitsTaken >= 2 && move.id !== 'EX';
-      if (!isSlipCounter && (c.state === 'GUARD' || autoBraceGuard) && move.id !== 'EX') {
+      // 2. Colossus Neutral IRON GUARD (crushes mindless Jab spam, but 2M Low Sweep BREAKS it & H Heavy CRUSHES it!)
+      const isJabSpamTrigger = !isSlipCounter && !isColossusRecovery && (v.jabChainCount >= 2 || (move.id === 'JAB' && c.neutralHitsTaken >= 2));
+      const colossusBlocking = !isSlipCounter && !isColossusRecovery && (c.state === 'GUARD' || isJabSpamTrigger);
+
+      if (colossusBlocking && move.id !== 'EX') {
+        // 2M LOW SWEEP cracks Colossus's standing Iron Guard cleanly -> real mixup opener!
+        if (move.id === 'SWEEP') {
+          c.state = 'HITSTUN';
+          c.stateFrame = 0;
+          c.hitstunFrames = 26;
+          c.counterReadyFrames = 0;
+          c.armorFlashFrames = 0;
+          this.ai.blackboard.guardHoldFrames = 0;
+          const breakDmg = Math.max(1, move.damage * 1.15 * redlineMult * art.comboDamageMult * C.getGutsMultiplier('colossus', c.hp / c.maxHp));
+          c.hp = Math.max(0, c.hp - breakDmg);
+          v.comboHits++;
+          v.comboDamage += breakDmg;
+          v.comboDisplayTimer = 78;
+          v.focus = Math.min(v.maxFocus, v.focus + move.focusGain * art.focusGainMult);
+          this._applyPushbackWithCornerTransfer(c, v, v.facing * 26);
+          this.hitstopFrames = 8;
+          this._triggerCameraShake(6);
+          this._spawnSparks(c.x - c.facing * 24, 38, 18, '#38e8ff');
+          this._addFloatingText(c.x, 210, `LOW GUARD BREAK! -${Math.round(breakDmg)}`, '#38e8ff', 1.16);
+          RS.Audio.playImpact({ weight: 1.25, isCounter: true });
+          return;
+        }
+
+        // H HEAVY FANG crushes Iron Guard with heavy chip & safe pushback (no Viper recoil!)
+        if (move.id === 'HEAVY') {
+          c.state = 'IDLE';
+          c.counterReadyFrames = 0;
+          this.ai.blackboard.guardHoldFrames = 0;
+          const crushDmg = Math.max(1, move.damage * 0.45 * redlineMult);
+          c.hp = Math.max(0, c.hp - crushDmg);
+          v.focus = Math.min(v.maxFocus, v.focus + 10 * art.focusGainMult);
+          this._applyPushbackWithCornerTransfer(c, v, v.facing * 44);
+          this.hitstopFrames = 7;
+          this._triggerCameraShake(6);
+          this._spawnSparks(c.x - c.facing * 28, 130, 18, '#fbbf24');
+          this._addFloatingText(c.x, 224, `GUARD CRUSH! -${Math.round(crushDmg)}`, '#fbbf24', 1.08);
+          RS.Audio.playImpact({ weight: 1.2, isBlock: true, isArmor: true });
+          return;
+        }
+
+        // Light Jabs & repeated pokes bounce cleanly off Iron Guard!
         c.state = 'GUARD';
         c.armorFlashFrames = 8;
-        c.counterReadyFrames = 22;
+        c.counterReadyFrames = 18;
         const guardChip = Math.max(1, move.damage * 0.18 * redlineMult);
         c.hp = Math.max(0, c.hp - guardChip);
-        // Strong steel pushback knocks Viper out of mash range!
-        v.x -= v.facing * 42;
+        v.x -= v.facing * 38;
         v.armorBounceLock = 7;
         v.neutralChainHits = C.STATS.NEUTRAL_CHAIN_CAP;
         this.hitstopFrames = 5;
@@ -1273,13 +1313,17 @@
         return;
       }
 
-      // 3. Clean Hit on Colossus (Neutral Poke or Full Guided Slip Counter!)
-      if (isSlipCounter) v.slipCounterActive = true;
+      // 3. Clean Hit on Colossus (Neutral Mixup, Footsie WHIFF PUNISH!, or Full Guided Slip Counter!)
+      const isWhiffPunish = !isSlipCounter && isColossusRecovery;
+      const isEnhancedCounter = isSlipCounter || isWhiffPunish;
+      if (isEnhancedCounter) v.slipCounterActive = true;
 
       const hitIndex = v.comboHits;
-      const proration = C.getComboScale(hitIndex, isSlipCounter, move.damage);
+      const proration = C.getComboScale(hitIndex, isEnhancedCounter, move.damage);
       const artDmgMult = isSlipCounter
         ? art.slipCounterMult * art.comboDamageMult
+        : isWhiffPunish
+        ? 1.25 * art.comboDamageMult
         : art.comboDamageMult;
       const guts = C.getGutsMultiplier('colossus', c.hp / c.maxHp);
 
@@ -1295,19 +1339,24 @@
         v.focus = Math.min(v.maxFocus, v.focus + move.focusGain * art.focusGainMult);
       }
 
-      // Distinct Neutral vs Slip Counter hitstun & pushback!
-      const isFinisher = isSlipCounter && (v.comboHits >= 5 || move.id === 'EX');
+      if (isWhiffPunish) {
+        this._addFloatingText(c.x, 240, 'WHIFF PUNISH!', '#fbbf24', 1.18);
+        this._spawnSparks(c.x, 130, 18, '#fbbf24');
+      }
+
+      // Distinct Neutral vs Counter/Whiff-Punish hitstun & pushback!
+      const isFinisher = isEnhancedCounter && (v.comboHits >= 5 || move.id === 'EX');
       let appliedHitstun;
       let pushScale;
-      if (isSlipCounter) {
-        appliedHitstun = isFinisher ? 18 : Math.max(12, move.hitstun - Math.max(0, v.comboHits - 4) * 3);
+      if (isEnhancedCounter) {
+        appliedHitstun = isFinisher ? 18 : Math.max(14, move.hitstun - Math.max(0, v.comboHits - 4) * 3);
         pushScale = isFinisher ? 1.85 : 1 + Math.max(0, v.comboHits - 3) * 0.22;
       } else {
-        // Short neutral hitstun + higher pushback so neutral pokes are quick checks, NEVER infinites!
+        // Real 3-hit neutral mixup combos connect cleanly (L->M->H / 2M->M->H), while jab spam still caps!
         c.neutralHitsTaken++;
         c.neutralHitDecay = 65;
-        appliedHitstun = Math.min(12, Math.max(8, move.hitstun - 6));
-        pushScale = 1.65 + c.neutralHitsTaken * 0.35;
+        appliedHitstun = Math.min(18, Math.max(11, move.hitstun - 3));
+        pushScale = move.id === 'JAB' ? 1.55 + c.neutralHitsTaken * 0.30 : 1.12;
       }
       this._applyPushbackWithCornerTransfer(c, v, v.facing * move.pushback * pushScale);
 

@@ -592,12 +592,19 @@
       handleCombatKeyUp(e.code);
     });
 
-    // === MULTI-TOUCH MOBILE ARCADE PAD, VIRTUAL JOYSTICK & CLICKABLE CHIPS ===
+    // === MULTI-TOUCH MOBILE ARCADE PAD, 4-WAY FIGHTING D-PAD & CLICKABLE CHIPS ===
     const gameShell = document.getElementById('game-shell');
     const btnTouchToggle = document.getElementById('btn-touch-toggle');
     const touchExBtn = document.getElementById('touch-ex-btn');
-    const vstickBase = document.getElementById('vstick-base');
-    const vstickNub = document.getElementById('vstick-nub');
+    const dpadCross = document.getElementById('dpad-cross');
+    const dpadArms = dpadCross
+      ? {
+          UP: dpadCross.querySelector('[data-dpad="UP"]'),
+          DOWN: dpadCross.querySelector('[data-dpad="DOWN"]'),
+          LEFT: dpadCross.querySelector('[data-dpad="LEFT"]'),
+          RIGHT: dpadCross.querySelector('[data-dpad="RIGHT"]')
+        }
+      : {};
 
     function setTouchMode(enabled) {
       gameShell.classList.toggle('touch-mode', !!enabled);
@@ -621,21 +628,20 @@
       });
     }
 
-    // Track active pointer IDs per hold-action + Virtual Joystick state so multi-touch never sticks!
+    // Track active pointer IDs per hold-action + 4-Way D-Pad state so multi-touch never sticks!
     const holdPointers = { LEFT: new Set(), RIGHT: new Set(), GUARD: new Set() };
-    const vstick = {
+    const dpad = {
       pointerId: null,
+      activeDir: null,
       left: false,
-      right: false,
-      flickUpLatched: false,
-      flickDownLatched: false
+      right: false
     };
 
     function syncHoldInputs() {
       engine.input.left =
-        vstick.left || holdPointers.LEFT.size > 0 || keysDown.has('KeyA') || keysDown.has('ArrowLeft');
+        dpad.left || holdPointers.LEFT.size > 0 || keysDown.has('KeyA') || keysDown.has('ArrowLeft');
       engine.input.right =
-        vstick.right || holdPointers.RIGHT.size > 0 || keysDown.has('KeyD') || keysDown.has('ArrowRight');
+        dpad.right || holdPointers.RIGHT.size > 0 || keysDown.has('KeyD') || keysDown.has('ArrowRight');
       engine.input.guard =
         holdPointers.GUARD.size > 0 ||
         keysDown.has('ShiftLeft') ||
@@ -643,91 +649,84 @@
         keysDown.has('Space');
     }
 
-    function resetVirtualStick() {
-      vstick.pointerId = null;
-      vstick.left = false;
-      vstick.right = false;
-      vstick.flickUpLatched = false;
-      vstick.flickDownLatched = false;
-      if (vstickNub) vstickNub.style.transform = 'translate(0px, 0px)';
-      if (vstickBase) vstickBase.classList.remove('active');
-      syncHoldInputs();
-    }
+    function setDpadDirection(dir) {
+      const prev = dpad.activeDir;
+      dpad.activeDir = dir;
+      dpad.left = dir === 'LEFT';
+      dpad.right = dir === 'RIGHT';
 
-    function updateVirtualStick(clientX, clientY) {
-      if (!vstickBase || !vstickNub) return;
-      const rect = vstickBase.getBoundingClientRect();
-      const cx = rect.left + rect.width * 0.5;
-      const cy = rect.top + rect.height * 0.5;
-      const maxR = Math.max(24, rect.width * 0.31);
-
-      let dx = clientX - cx;
-      let dy = clientY - cy;
-      const dist = Math.hypot(dx, dy);
-      if (dist > maxR) {
-        const s = maxR / dist;
-        dx *= s;
-        dy *= s;
-      }
-      vstickNub.style.transform = `translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px)`;
-
-      // Horizontal walk deadzone
-      const deadX = Math.max(11, maxR * 0.34);
-      vstick.left = dx < -deadX;
-      vstick.right = dx > deadX;
-
-      // Vertical quick-flick Guided Slips (latched until thumb returns near center)
-      const flickY = Math.max(20, maxR * 0.66);
-      const resetY = flickY * 0.42;
-      if (dy < -flickY) {
-        if (!vstick.flickUpLatched) {
-          vstick.flickUpLatched = true;
-          engine.queueAction('SLIP_HOP');
+      for (const key of ['UP', 'DOWN', 'LEFT', 'RIGHT']) {
+        if (dpadArms[key]) {
+          dpadArms[key].classList.toggle('pressed', key === dir);
         }
-      } else if (dy > -resetY) {
-        vstick.flickUpLatched = false;
       }
 
-      if (dy > flickY) {
-        if (!vstick.flickDownLatched) {
-          vstick.flickDownLatched = true;
+      if (dir !== prev) {
+        if (dir === 'UP') {
+          engine.queueAction('SLIP_HOP');
+        } else if (dir === 'DOWN') {
           engine.queueAction('SLIP_DUCK');
         }
-      } else if (dy < resetY) {
-        vstick.flickDownLatched = false;
       }
-
       syncHoldInputs();
     }
 
-    if (vstickBase) {
-      vstickBase.addEventListener('pointerdown', (ev) => {
+    function resetDpad() {
+      dpad.pointerId = null;
+      if (dpadCross) dpadCross.classList.remove('active');
+      setDpadDirection(null);
+    }
+
+    function computeDpadDirection(clientX, clientY, targetEl) {
+      if (targetEl && targetEl.closest) {
+        const directArm = targetEl.closest('[data-dpad]');
+        if (directArm && directArm.dataset.dpad) {
+          return directArm.dataset.dpad;
+        }
+      }
+      if (!dpadCross) return null;
+      const rect = dpadCross.getBoundingClientRect();
+      const cx = rect.left + rect.width * 0.5;
+      const cy = rect.top + rect.height * 0.5;
+      const dx = clientX - cx;
+      const dy = clientY - cy;
+      const deadzone = Math.max(10, rect.width * 0.08);
+      if (Math.hypot(dx, dy) < deadzone) return null;
+      if (Math.abs(dx) >= Math.abs(dy)) {
+        return dx < 0 ? 'LEFT' : 'RIGHT';
+      }
+      return dy < 0 ? 'UP' : 'DOWN';
+    }
+
+    if (dpadCross) {
+      dpadCross.addEventListener('pointerdown', (ev) => {
         ev.preventDefault();
         RS.Audio.unlock();
         if (engine.mode === 'TAKEOVER_READY' && engine.takeoverCountdown === 0) {
           engine.resumeTakeoverLive();
         }
-        vstick.pointerId = ev.pointerId;
-        vstickBase.classList.add('active');
+        dpad.pointerId = ev.pointerId;
+        dpadCross.classList.add('active');
         try {
-          vstickBase.setPointerCapture(ev.pointerId);
+          dpadCross.setPointerCapture(ev.pointerId);
         } catch (_e) {}
-        updateVirtualStick(ev.clientX, ev.clientY);
+        setDpadDirection(computeDpadDirection(ev.clientX, ev.clientY, ev.target));
       });
 
-      vstickBase.addEventListener('pointermove', (ev) => {
-        if (vstick.pointerId !== ev.pointerId) return;
+      dpadCross.addEventListener('pointermove', (ev) => {
+        if (dpad.pointerId !== ev.pointerId) return;
         ev.preventDefault();
-        updateVirtualStick(ev.clientX, ev.clientY);
+        // Use geometric vector on slide so thumb-rolling across arms works smoothly even outside arm edges
+        setDpadDirection(computeDpadDirection(ev.clientX, ev.clientY, null));
       });
 
-      const endStick = (ev) => {
-        if (vstick.pointerId !== ev.pointerId) return;
-        resetVirtualStick();
+      const endDpad = (ev) => {
+        if (dpad.pointerId !== ev.pointerId) return;
+        resetDpad();
       };
-      vstickBase.addEventListener('pointerup', endStick);
-      vstickBase.addEventListener('pointercancel', endStick);
-      vstickBase.addEventListener('lostpointercapture', endStick);
+      dpadCross.addEventListener('pointerup', endDpad);
+      dpadCross.addEventListener('pointercancel', endDpad);
+      dpadCross.addEventListener('lostpointercapture', endDpad);
     }
 
     window.addEventListener('blur', () => {
@@ -735,7 +734,7 @@
       holdPointers.LEFT.clear();
       holdPointers.RIGHT.clear();
       holdPointers.GUARD.clear();
-      resetVirtualStick();
+      resetDpad();
     });
 
     document.querySelectorAll('[data-act]').forEach((el) => {
