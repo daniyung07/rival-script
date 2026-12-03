@@ -3,32 +3,122 @@
 
   const RS = (global.RivalScript = global.RivalScript || {});
 
+  // Smooth angle/value interpolation helper
+  function lerp(a, b, t) {
+    return a + (b - a) * t;
+  }
+
   class RooftopRenderer {
     constructor(canvas) {
       this.canvas = canvas;
-      this.ctx = canvas.getContext('2d', { alpha: false });
+      this.overlay = document.getElementById('overlay-canvas');
+      this.octx = this.overlay ? this.overlay.getContext('2d') : null;
       this.C = RS.Constants;
       this.width = 1280;
       this.height = 720;
-      this.dpr = Math.min(window.devicePixelRatio || 1, 2);
-
-      // Customizable colorblind-safe telegraph colors
+      this.dpr = Math.min(window.devicePixelRatio || 1, 1.75);
       this.telegraphColors = Object.assign({}, this.C.CVD_PRESETS.STANDARD);
-
-      // Procedural cached textures & environmental geometry
-      this.textures = {};
-      this.rainDrops = [];
-      this.skyline = [];
-      this.crackWeeds = [];
       this.time = 0;
 
-      this._bakeProceduralAssets();
-      this._initEnvironmentProps();
+      // Smooth 3D camera cinematography state
+      this.camCur = { x: 0, y: 1.55, z: 4.9, lx: 0, ly: 1.1, lz: 0, roll: 0, orbitYaw: 0 };
+
+      this._initThree();
+      this._bakeTextures();
+      this._buildLighting();
+      this._buildVoidStage();
+      this._buildRooftopArena();
+      this.viperRig = this._buildViperRig();
+      this.colossusRig = this._buildColossusRig();
+      this.scene.add(this.viperRig.root);
+      this.scene.add(this.colossusRig.root);
+      this._buildDynamicVFXPools();
       this.resize();
     }
 
     setTelegraphColors(palette) {
       this.telegraphColors = Object.assign({}, this.telegraphColors, palette);
+    }
+
+    _initThree() {
+      const T = global.THREE;
+      this.renderer = new T.WebGLRenderer({
+        canvas: this.canvas,
+        antialias: true,
+        powerPreference: 'high-performance',
+        alpha: false
+      });
+      this.renderer.setPixelRatio(Math.min(this.dpr, 1.5));
+      this.renderer.shadowMap.enabled = true;
+      this.renderer.shadowMap.type = T.PCFSoftShadowMap;
+      this.renderer.toneMapping = T.ACESFilmicToneMapping;
+      this.renderer.toneMappingExposure = 1.32;
+
+      this.scene = new T.Scene();
+      this.scene.background = new T.Color(0x070b12);
+      this.scene.fog = new T.FogExp2(0x0b121c, 0.036);
+
+      this.camera = new T.PerspectiveCamera(34, 16 / 9, 0.2, 75);
+      this.camera.position.set(0, 1.55, 5.4);
+      this._tmpVec = new T.Vector3();
+
+      // Bake procedural Night-Rooftop + Dual-Neon PBR Reflection Map so metallic armor & wet puddles gleam!
+      this._bakeEnvMap();
+    }
+
+    _bakeEnvMap() {
+      const T = global.THREE;
+      const c = document.createElement('canvas');
+      c.width = 512;
+      c.height = 256;
+      const g = c.getContext('2d');
+
+      // Base moody blue-slate night sky -> dark wet street bounce
+      const sky = g.createLinearGradient(0, 0, 0, 256);
+      sky.addColorStop(0.0, '#1e3556');
+      sky.addColorStop(0.32, '#2d4b73');
+      sky.addColorStop(0.49, '#39577d');
+      sky.addColorStop(0.54, '#152030');
+      sky.addColorStop(1.0, '#090e16');
+      g.fillStyle = sky;
+      g.fillRect(0, 0, 512, 256);
+
+      // Left warm crimson/amber rooftop floodlight + neon reflection lobe
+      const warmL = g.createRadialGradient(115, 110, 8, 115, 110, 120);
+      warmL.addColorStop(0, 'rgba(255, 175, 105, 0.95)');
+      warmL.addColorStop(0.45, 'rgba(235, 78, 56, 0.45)');
+      warmL.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = warmL;
+      g.fillRect(0, 0, 512, 256);
+
+      // Right cool electric-cyan/steel reflection lobe
+      const coolR = g.createRadialGradient(395, 102, 8, 395, 102, 130);
+      coolR.addColorStop(0, 'rgba(175, 228, 255, 0.98)');
+      coolR.addColorStop(0.45, 'rgba(64, 152, 255, 0.48)');
+      coolR.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = coolR;
+      g.fillRect(0, 0, 512, 256);
+
+      // Overhead crisp stadium floodlight strip for sharp metallic armor specular edges
+      const topStrip = g.createLinearGradient(0, 18, 0, 68);
+      topStrip.addColorStop(0, 'rgba(215, 236, 255, 0.85)');
+      topStrip.addColorStop(1, 'rgba(215, 236, 255, 0)');
+      g.fillStyle = topStrip;
+      g.fillRect(70, 18, 372, 50);
+
+      const eqTex = new T.CanvasTexture(c);
+      eqTex.mapping = T.EquirectangularReflectionMapping;
+      eqTex.colorSpace = T.SRGBColorSpace;
+      try {
+        const pmrem = new T.PMREMGenerator(this.renderer);
+        pmrem.compileEquirectangularShader();
+        const envRT = pmrem.fromEquirectangular(eqTex);
+        this.scene.environment = envRT.texture;
+        eqTex.dispose();
+        pmrem.dispose();
+      } catch (_e) {
+        this.scene.environment = eqTex;
+      }
     }
 
     resize() {
@@ -37,1008 +127,1477 @@
         : { width: window.innerWidth, height: window.innerHeight };
       this.width = Math.max(320, Math.floor(rect.width));
       this.height = Math.max(240, Math.floor(rect.height));
-      this.dpr = Math.min(window.devicePixelRatio || 1, 2);
-      this.canvas.width = Math.floor(this.width * this.dpr);
-      this.canvas.height = Math.floor(this.height * this.dpr);
-      this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+      this.dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+
+      this.renderer.setPixelRatio(this.dpr);
+      this.renderer.setSize(this.width, this.height, false);
+
+      // Compute vertical FOV cleanly for widescreen desktop, phone landscape, AND tall portrait!
+      const aspect = this.width / this.height;
+      const tanHalfH = this.C.CAMERA.TAN_HALF_HFOV;
+      let vFov = (2 * Math.atan(tanHalfH / Math.max(0.78, aspect)) * 180) / Math.PI;
+      vFov = Math.max(30, Math.min(54, vFov));
+      this.camera.fov = vFov;
+      this.camera.aspect = aspect;
+      this.camera.updateProjectionMatrix();
+
+      if (this.overlay && this.octx) {
+        this.overlay.width = Math.floor(this.width * this.dpr);
+        this.overlay.height = Math.floor(this.height * this.dpr);
+        this.octx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+      }
     }
 
-    // Bake procedural concrete grain, chain-link tile, and bolted steel curb once at boot
-    _bakeProceduralAssets() {
-      // 1. Cracked Wet Concrete Grain Tile
-      const cCanvas = document.createElement('canvas');
-      cCanvas.width = 256;
-      cCanvas.height = 256;
-      const cCtx = cCanvas.getContext('2d');
-      cCtx.fillStyle = '#1d232b';
-      cCtx.fillRect(0, 0, 256, 256);
-      // Aggregate speckle (strict PBR dark concrete range 30-55 sRGB)
-      for (let i = 0; i < 2400; i++) {
-        const x = Math.random() * 256;
-        const y = Math.random() * 256;
-        const v = 22 + Math.floor(Math.random() * 28);
-        cCtx.fillStyle = `rgba(${v},${v + 4},${v + 9},0.45)`;
-        cCtx.fillRect(x, y, 1 + Math.random() * 2, 1 + Math.random() * 2);
+    // === PROCEDURAL PBR TEXTURES (Zero external assets, 100% offline!) ===
+    _bakeTextures() {
+      const T = global.THREE;
+      this.tex = {};
+
+      // 1. Wet Cracked Concrete Albedo + Bump with Industrial Expansion Seams
+      const cC = document.createElement('canvas');
+      cC.width = 512;
+      cC.height = 512;
+      const ctx = cC.getContext('2d');
+      ctx.fillStyle = '#2b3544';
+      ctx.fillRect(0, 0, 512, 512);
+      for (let i = 0; i < 6500; i++) {
+        const x = Math.random() * 512;
+        const y = Math.random() * 512;
+        const v = 30 + Math.floor(Math.random() * 38);
+        ctx.fillStyle = `rgba(${v},${v + 7},${v + 15},0.42)`;
+        ctx.fillRect(x, y, 1 + Math.random() * 2.5, 1 + Math.random() * 2.5);
       }
-      // Subtle hairline cracks
-      cCtx.strokeStyle = 'rgba(8,10,14,0.65)';
-      cCtx.lineWidth = 1;
-      for (let k = 0; k < 5; k++) {
-        let cx = Math.random() * 256;
-        let cy = Math.random() * 256;
-        cCtx.beginPath();
-        cCtx.moveTo(cx, cy);
-        for (let s = 0; s < 6; s++) {
-          cx += (Math.random() - 0.5) * 42;
-          cy += (Math.random() - 0.5) * 42;
-          cCtx.lineTo(cx, cy);
+      // Subtle weathered rain stains
+      for (let i = 0; i < 18; i++) {
+        const rx = Math.random() * 512, ry = Math.random() * 512, rr = 28 + Math.random() * 55;
+        const rg = ctx.createRadialGradient(rx, ry, 2, rx, ry, rr);
+        rg.addColorStop(0, 'rgba(14, 20, 29, 0.34)');
+        rg.addColorStop(1, 'rgba(14, 20, 29, 0)');
+        ctx.fillStyle = rg;
+        ctx.beginPath(); ctx.arc(rx, ry, rr, 0, Math.PI * 2); ctx.fill();
+      }
+      // Slab expansion grid lines
+      ctx.strokeStyle = 'rgba(8, 12, 18, 0.82)';
+      ctx.lineWidth = 3.5;
+      ctx.strokeRect(2, 2, 508, 508);
+      ctx.beginPath();
+      ctx.moveTo(256, 0); ctx.lineTo(256, 512);
+      ctx.moveTo(0, 256); ctx.lineTo(512, 256);
+      ctx.stroke();
+      // Subtle weathered white/amber industrial floor safety dash along slab border
+      ctx.fillStyle = 'rgba(217, 155, 65, 0.16)';
+      ctx.fillRect(10, 246, 76, 6);
+      ctx.fillRect(268, 246, 76, 6);
+      // Organic hairline concrete cracks
+      ctx.strokeStyle = 'rgba(6, 9, 13, 0.72)';
+      ctx.lineWidth = 1.5;
+      for (let k = 0; k < 10; k++) {
+        let cx = Math.random() * 512, cy = Math.random() * 512;
+        ctx.beginPath();
+        ctx.moveTo(cx, cy);
+        for (let s = 0; s < 8; s++) {
+          cx += (Math.random() - 0.5) * 65;
+          cy += (Math.random() - 0.5) * 65;
+          ctx.lineTo(cx, cy);
         }
-        cCtx.stroke();
+        ctx.stroke();
       }
-      this.textures.concrete = cCanvas;
+      const concTex = new T.CanvasTexture(cC);
+      concTex.wrapS = concTex.wrapT = T.RepeatWrapping;
+      concTex.repeat.set(5, 3);
+      concTex.colorSpace = T.SRGBColorSpace;
+      this.tex.concrete = concTex;
 
-      // 2. Masked Chain-Link Fence Diamond Pattern (distance-crisp)
-      const fCanvas = document.createElement('canvas');
-      fCanvas.width = 24;
-      fCanvas.height = 24;
-      const fCtx = fCanvas.getContext('2d');
-      fCtx.strokeStyle = 'rgba(130, 148, 168, 0.36)';
-      fCtx.lineWidth = 1.35;
-      fCtx.beginPath();
-      fCtx.moveTo(0, 12);
-      fCtx.lineTo(12, 0);
-      fCtx.lineTo(24, 12);
-      fCtx.lineTo(12, 24);
-      fCtx.closePath();
-      fCtx.stroke();
-      this.textures.fence = fCanvas;
+      // 2. Alpha-Masked Chain-Link Fence Diamond Wire
+      const fC = document.createElement('canvas');
+      fC.width = 64;
+      fC.height = 64;
+      const fctx = fC.getContext('2d');
+      fctx.clearRect(0, 0, 64, 64);
+      fctx.strokeStyle = '#9db3cc';
+      fctx.lineWidth = 3.2;
+      fctx.beginPath();
+      fctx.moveTo(0, 32); fctx.lineTo(32, 0); fctx.lineTo(64, 32); fctx.lineTo(32, 64); fctx.closePath();
+      fctx.stroke();
+      const fenceTex = new T.CanvasTexture(fC);
+      fenceTex.wrapS = fenceTex.wrapT = T.RepeatWrapping;
+      fenceTex.repeat.set(44, 6);
+      this.tex.fence = fenceTex;
+
+      // 3. Corrugated Rusted Steel Texture
+      const mC = document.createElement('canvas');
+      mC.width = 256;
+      mC.height = 256;
+      const mctx = mC.getContext('2d');
+      for (let x = 0; x < 256; x += 16) {
+        const g = mctx.createLinearGradient(x, 0, x + 16, 0);
+        g.addColorStop(0, '#1d2228');
+        g.addColorStop(0.5, '#3b424c');
+        g.addColorStop(1, '#181c21');
+        mctx.fillStyle = g;
+        mctx.fillRect(x, 0, 16, 256);
+      }
+      for (let i = 0; i < 45; i++) {
+        mctx.fillStyle = `rgba(115, 56, 36, ${0.14 + Math.random() * 0.22})`;
+        mctx.fillRect(Math.random() * 256, Math.random() * 256, 14 + Math.random() * 34, 8 + Math.random() * 26);
+      }
+      const metalTex = new T.CanvasTexture(mC);
+      metalTex.wrapS = metalTex.wrapT = T.RepeatWrapping;
+      metalTex.repeat.set(3, 1);
+      metalTex.colorSpace = T.SRGBColorSpace;
+      this.tex.corrugated = metalTex;
+
+      // 4. Industrial Hazard Barrier Stripes
+      const hC = document.createElement('canvas');
+      hC.width = 128;
+      hC.height = 128;
+      const hctx = hC.getContext('2d');
+      hctx.fillStyle = '#1b2028';
+      hctx.fillRect(0, 0, 128, 128);
+      hctx.fillStyle = '#d97706';
+      for (let i = -128; i < 256; i += 36) {
+        hctx.beginPath();
+        hctx.moveTo(i, 128); hctx.lineTo(i + 18, 128);
+        hctx.lineTo(i + 82, 0); hctx.lineTo(i + 64, 0);
+        hctx.closePath();
+        hctx.fill();
+      }
+      const hazTex = new T.CanvasTexture(hC);
+      hazTex.wrapS = hazTex.wrapT = T.RepeatWrapping;
+      hazTex.repeat.set(1, 2);
+      hazTex.colorSpace = T.SRGBColorSpace;
+      this.tex.hazard = hazTex;
+
+      // 5. Skyscraper Lit Windows
+      const wC = document.createElement('canvas');
+      wC.width = 128;
+      wC.height = 256;
+      const wctx = wC.getContext('2d');
+      wctx.fillStyle = '#0c121b';
+      wctx.fillRect(0, 0, 128, 256);
+      for (let y = 12; y < 248; y += 16) {
+        for (let x = 8; x < 120; x += 14) {
+          if (Math.random() < 0.28) {
+            wctx.fillStyle = Math.random() < 0.72 ? 'rgba(255, 198, 120, 0.78)' : 'rgba(130, 196, 255, 0.65)';
+            wctx.fillRect(x, y, 8, 7);
+          }
+        }
+      }
+      const winTex = new T.CanvasTexture(wC);
+      winTex.colorSpace = T.SRGBColorSpace;
+      this.tex.windows = winTex;
+
+      // 6. Glowing Neon Signs
+      this.tex.neonDeck = this._makeNeonTex('DECK // 09', '#ffaa4c', '#ff6b35');
+      this.tex.neonSector = this._makeNeonTex('SECTOR IV', '#56ccf2', '#2f80ed');
+
+      // 7. Cracked Scorched Concrete Crater Decal with Radial Molten Fissures
+      const crC = document.createElement('canvas');
+      crC.width = 256;
+      crC.height = 256;
+      const crx = crC.getContext('2d');
+      crx.clearRect(0, 0, 256, 256);
+      const scorch = crx.createRadialGradient(128, 128, 14, 128, 128, 118);
+      scorch.addColorStop(0, 'rgba(6, 8, 12, 0.96)');
+      scorch.addColorStop(0.55, 'rgba(12, 16, 24, 0.78)');
+      scorch.addColorStop(0.85, 'rgba(15, 20, 28, 0.25)');
+      scorch.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      crx.fillStyle = scorch;
+      crx.beginPath(); crx.arc(128, 128, 118, 0, Math.PI * 2); crx.fill();
+
+      // Jagged cracked radial fissures with hot magenta-amber core glow
+      for (let i = 0; i < 11; i++) {
+        const ang = (i / 11) * Math.PI * 2 + (i % 3) * 0.12;
+        const len = 68 + (i % 4) * 14;
+        crx.save();
+        crx.strokeStyle = 'rgba(255, 68, 160, 0.82)';
+        crx.shadowColor = '#ff3cac';
+        crx.shadowBlur = 10;
+        crx.lineWidth = 2.6;
+        crx.beginPath();
+        crx.moveTo(128, 128);
+        let r = 18;
+        while (r < len) {
+          r += 16;
+          const jit = ((i * 7 + r) % 9 - 4) * 0.04;
+          crx.lineTo(128 + Math.cos(ang + jit) * r, 128 + Math.sin(ang + jit) * r);
+        }
+        crx.stroke();
+        crx.restore();
+      }
+      const crTex = new T.CanvasTexture(crC);
+      crTex.colorSpace = T.SRGBColorSpace;
+      this.tex.crater = crTex;
     }
 
-    _initEnvironmentProps() {
-      // Rain particles across 3 parallax layers
-      this.rainDrops = [];
-      for (let i = 0; i < 145; i++) {
-        const layer = i < 45 ? 0 : i < 110 ? 1 : 2; // 0: bg, 1: combat plane, 2: foreground
-        this.rainDrops.push({
-          x: Math.random(),
-          y: Math.random(),
-          len: layer === 2 ? 26 + Math.random() * 18 : layer === 1 ? 15 + Math.random() * 11 : 9 + Math.random() * 6,
-          speed: layer === 2 ? 0.045 : layer === 1 ? 0.032 : 0.020,
-          alpha: layer === 2 ? 0.36 : layer === 1 ? 0.24 : 0.14,
-          layer
-        });
+    _makeNeonTex(label, color, glow) {
+      const T = global.THREE;
+      const c = document.createElement('canvas');
+      c.width = 512;
+      c.height = 128;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#090d14';
+      ctx.fillRect(0, 0, 512, 128);
+      ctx.strokeStyle = glow;
+      ctx.lineWidth = 6;
+      ctx.strokeRect(8, 8, 496, 112);
+      ctx.font = '900 58px ui-monospace, Menlo, monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.shadowColor = glow;
+      ctx.shadowBlur = 22;
+      ctx.fillStyle = color;
+      ctx.fillText(label, 256, 66);
+      const tex = new T.CanvasTexture(c);
+      tex.colorSpace = T.SRGBColorSpace;
+      return tex;
+    }
+
+    // === 3-CHANNEL CINEMATIC LIGHTING (Channel 0 Rooftop, Channel 1 Viper Warm Rim, Channel 2 Colossus Steel Rim) ===
+    _buildLighting() {
+      const T = global.THREE;
+
+      // Ambient / Hemisphere overcast sky fill
+      this.hemiLight = new T.HemisphereLight(0x7aa2d4, 0x1e2634, 1.15);
+      this.scene.add(this.hemiLight);
+
+      // Main cool rooftop moon/flood directional light casting crisp real-time 3D shadows!
+      this.keyLight = new T.DirectionalLight(0xd6e8ff, 1.85);
+      this.keyLight.position.set(2.8, 9.2, 5.8);
+      this.keyLight.castShadow = true;
+      this.keyLight.shadow.mapSize.width = 1024;
+      this.keyLight.shadow.mapSize.height = 1024;
+      this.keyLight.shadow.camera.near = 1;
+      this.keyLight.shadow.camera.far = 24;
+      this.keyLight.shadow.camera.left = -7.2;
+      this.keyLight.shadow.camera.right = 7.2;
+      this.keyLight.shadow.camera.top = 4.6;
+      this.keyLight.shadow.camera.bottom = -2.2;
+      this.keyLight.shadow.bias = -0.0005;
+      this.scene.add(this.keyLight);
+
+      // Soft cinema front fill so sculpted character armor, jacket seams & faces always pop!
+      this.frontFill = new T.DirectionalLight(0xaac4e4, 0.72);
+      this.frontFill.position.set(-1.2, 2.8, 7.0);
+      this.scene.add(this.frontFill);
+
+      // Back rim directional light separating fighters sharply from the dark city skyline
+      this.backRim = new T.DirectionalLight(0x9ac8ff, 1.35);
+      this.backRim.position.set(-1.5, 5.2, -6.2);
+      this.scene.add(this.backRim);
+
+      // Channel 1: Dedicated Warm Crimson/Amber Rim Light tracking The Viper!
+      this.viperRimLight = new T.PointLight(0xff6b45, 5.6, 5.4, 1.45);
+      this.scene.add(this.viperRimLight);
+
+      // Channel 2: Dedicated Crisp Cool Steel-Blue Rim Light tracking The Colossus!
+      this.colossusRimLight = new T.PointLight(0x68c4ff, 6.4, 6.2, 1.35);
+      this.scene.add(this.colossusRimLight);
+
+      // Warm industrial shed practical lamp
+      this.shedLampLight = new T.PointLight(0xffa44a, 3.8, 8.8, 1.5);
+      this.shedLampLight.position.set(-3.2, 2.35, -1.9);
+      this.scene.add(this.shedLampLight);
+    }
+
+    // === CHIAROSCURO VOID FACE-OFF STAGE ===
+    _buildVoidStage() {
+      const T = global.THREE;
+      this.voidGroup = new T.Group();
+
+      // Glossy black obsidian mirror deck
+      const floorMat = new T.MeshStandardMaterial({
+        color: 0x06090f,
+        roughness: 0.16,
+        metalness: 0.65,
+        envMapIntensity: 0.20
+      });
+      const floor = new T.Mesh(new T.PlaneGeometry(24, 16), floorMat);
+      floor.rotation.x = -Math.PI / 2;
+      floor.receiveShadow = true;
+      this.voidGroup.add(floor);
+
+      // Subtle glowing center arena ring on obsidian floor
+      const ring = new T.Mesh(
+        new T.RingGeometry(2.35, 2.42, 64),
+        new T.MeshBasicMaterial({ color: 0x334155, transparent: true, opacity: 0.4, side: T.DoubleSide })
+      );
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.y = 0.005;
+      this.voidGroup.add(ring);
+
+      // Twin Creed-III Chiaroscuro Volumetric Spotlight Cones (Warm Left / Steel-Blue Right)
+      const coneGeo = new T.ConeGeometry(2.1, 7.2, 32, 1, true);
+      const coneV = new T.Mesh(
+        coneGeo,
+        new T.MeshBasicMaterial({
+          color: 0xff5a36,
+          transparent: true,
+          opacity: 0.085,
+          side: T.DoubleSide,
+          depthWrite: false,
+          blending: T.AdditiveBlending
+        })
+      );
+      coneV.position.set(-1.65, 3.6, 0);
+      this.voidGroup.add(coneV);
+
+      const coneC = new T.Mesh(
+        coneGeo,
+        new T.MeshBasicMaterial({
+          color: 0x60b6ff,
+          transparent: true,
+          opacity: 0.085,
+          side: T.DoubleSide,
+          depthWrite: false,
+          blending: T.AdditiveBlending
+        })
+      );
+      coneC.position.set(1.65, 3.6, 0);
+      this.voidGroup.add(coneC);
+
+      this.scene.add(this.voidGroup);
+    }
+
+    // === TRUE 3D RAIN-SLICKED INDUSTRIAL ROOFTOP ARENA ===
+    _buildRooftopArena() {
+      const T = global.THREE;
+      this.rooftopGroup = new T.Group();
+
+      // 1. Playable Wet Concrete Rooftop Deck (13.4m x 7.0m)
+      const deckMat = new T.MeshStandardMaterial({
+        map: this.tex.concrete,
+        bumpMap: this.tex.concrete,
+        bumpScale: 0.035,
+        roughness: 0.42,
+        metalness: 0.14
+      });
+      const deck = new T.Mesh(new T.BoxGeometry(13.6, 0.4, 7.2), deckMat);
+      deck.position.set(0, -0.2, -0.4);
+      deck.receiveShadow = true;
+      this.rooftopGroup.add(deck);
+
+      // 2. Sculpted Glossy Rain Puddles (dark wet-asphalt sheen with subtle sky/neon reflection!)
+      const puddleMat = new T.MeshStandardMaterial({
+        color: 0x0b1524,
+        roughness: 0.11,
+        metalness: 0.62,
+        envMapIntensity: 0.42,
+        transparent: true,
+        opacity: 0.72
+      });
+      this.C.ARENA.PUDDLES.forEach((p) => {
+        const cx = ((p.x1 + p.x2) * 0.5) / 100;
+        const rx = ((p.x2 - p.x1) * 0.5) / 100;
+        const pud = new T.Mesh(new T.CircleGeometry(1, 32), puddleMat);
+        pud.rotation.x = -Math.PI / 2;
+        pud.scale.set(rx, 0.72, 1);
+        pud.position.set(cx, 0.008, 0.06);
+        pud.receiveShadow = true;
+        this.rooftopGroup.add(pud);
+      });
+
+      // 3. Recessed Bolted Steel Front Edge Girder & 3D Countersunk Hex Bolts!
+      const steelMat = new T.MeshStandardMaterial({ color: 0x2a3340, roughness: 0.34, metalness: 0.78 });
+      const frontCurb = new T.Mesh(new T.BoxGeometry(13.6, 0.18, 0.34), steelMat);
+      frontCurb.position.set(0, 0.06, 1.38);
+      frontCurb.receiveShadow = true;
+      this.rooftopGroup.add(frontCurb);
+
+      const boltGeo = new T.CylinderGeometry(0.032, 0.032, 0.04, 6);
+      const boltMat = new T.MeshStandardMaterial({ color: 0x64748b, roughness: 0.28, metalness: 0.92 });
+      for (let bx = -5.8; bx <= 5.8; bx += 0.55) {
+        const bolt = new T.Mesh(boltGeo, boltMat);
+        bolt.position.set(bx, 0.16, 1.38);
+        this.rooftopGroup.add(bolt);
       }
 
-      // Deterministic nocturnal industrial skyline
-      let seed = 42;
+      // 4. Hard Perimeter Arena Wall Barriers at ±5.65m with Hazard Stripes
+      const wallMat = new T.MeshStandardMaterial({ color: 0x1b222c, roughness: 0.65, metalness: 0.35 });
+      const hazMat = new T.MeshStandardMaterial({ map: this.tex.hazard, roughness: 0.45, metalness: 0.25 });
+      [-5.78, 5.78].forEach((wx) => {
+        const block = new T.Mesh(new T.BoxGeometry(0.45, 1.65, 3.6), wallMat);
+        block.position.set(wx, 0.82, -0.3);
+        block.castShadow = true;
+        block.receiveShadow = true;
+        this.rooftopGroup.add(block);
+
+        const stripe = new T.Mesh(new T.BoxGeometry(0.48, 0.38, 2.2), hazMat);
+        stripe.position.set(wx, 0.34, 0.2);
+        this.rooftopGroup.add(stripe);
+      });
+
+      // 5. Drainage Grates along Back Seam
+      const grateMat = new T.MeshStandardMaterial({ color: 0x0d1218, roughness: 0.45, metalness: 0.8 });
+      [-3.4, 0, 3.4].forEach((gx) => {
+        const grate = new T.Mesh(new T.BoxGeometry(0.85, 0.02, 0.35), grateMat);
+        grate.position.set(gx, 0.01, -1.35);
+        this.rooftopGroup.add(grate);
+      });
+
+      // 6. 3D Modular Chain-Link Perimeter Fence (z = -2.1m)
+      const fenceMat = new T.MeshStandardMaterial({
+        map: this.tex.fence,
+        transparent: true,
+        alphaTest: 0.25,
+        side: T.DoubleSide,
+        roughness: 0.38,
+        metalness: 0.72
+      });
+      const fenceMesh = new T.Mesh(new T.PlaneGeometry(13.2, 1.75), fenceMat);
+      fenceMesh.position.set(0, 0.88, -2.1);
+      this.rooftopGroup.add(fenceMesh);
+
+      const postGeo = new T.CylinderGeometry(0.036, 0.036, 1.85, 8);
+      for (let px = -5.5; px <= 5.5; px += 1.83) {
+        const post = new T.Mesh(postGeo, steelMat);
+        post.position.set(px, 0.92, -2.1);
+        this.rooftopGroup.add(post);
+      }
+      const topRail = new T.Mesh(new T.CylinderGeometry(0.03, 0.03, 13.2, 8), steelMat);
+      topRail.rotation.z = Math.PI / 2;
+      topRail.position.set(0, 1.80, -2.1);
+      this.rooftopGroup.add(topRail);
+
+      // 7. 3D Rusted Corrugated Maintenance Shed (Left Midground)
+      const shedMat = new T.MeshStandardMaterial({
+        map: this.tex.corrugated,
+        roughness: 0.62,
+        metalness: 0.42
+      });
+      const shed = new T.Mesh(new T.BoxGeometry(3.8, 2.5, 2.2), shedMat);
+      shed.position.set(-4.2, 1.25, -3.5);
+      shed.castShadow = true;
+      shed.receiveShadow = true;
+      this.rooftopGroup.add(shed);
+
+      const shedRoof = new T.Mesh(new T.BoxGeometry(4.1, 0.14, 2.55), steelMat);
+      shedRoof.position.set(-4.2, 2.55, -3.45);
+      shedRoof.rotation.x = 0.06;
+      this.rooftopGroup.add(shedRoof);
+
+      // Glowing amber cage wall lamp on shed
+      const lampBulb = new T.Mesh(
+        new T.SphereGeometry(0.11, 12, 12),
+        new T.MeshBasicMaterial({ color: 0xffc670 })
+      );
+      lampBulb.position.set(-2.95, 2.15, -2.36);
+      this.rooftopGroup.add(lampBulb);
+
+      // 8. 3D Rooftop HVAC Unit with Real Spinning 3D Fan Blades (Right Midground)
+      const hvacMat = new T.MeshStandardMaterial({ color: 0x263140, roughness: 0.48, metalness: 0.56 });
+      const hvac = new T.Mesh(new T.BoxGeometry(2.8, 1.6, 1.8), hvacMat);
+      hvac.position.set(3.8, 0.8, -3.3);
+      hvac.castShadow = true;
+      this.rooftopGroup.add(hvac);
+
+      const fanCavity = new T.Mesh(
+        new T.CylinderGeometry(0.46, 0.46, 0.08, 20),
+        new T.MeshStandardMaterial({ color: 0x090d12, roughness: 0.9 })
+      );
+      fanCavity.rotation.x = Math.PI / 2;
+      fanCavity.position.set(3.4, 0.85, -2.38);
+      this.rooftopGroup.add(fanCavity);
+
+      this.hvacFan = new T.Group();
+      this.hvacFan.position.set(3.4, 0.85, -2.33);
+      const bladeGeo = new T.BoxGeometry(0.78, 0.11, 0.02);
+      const bladeMat = new T.MeshStandardMaterial({ color: 0x64748b, roughness: 0.3, metalness: 0.8 });
+      for (let b = 0; b < 3; b++) {
+        const blade = new T.Mesh(bladeGeo, bladeMat);
+        blade.rotation.z = (b * Math.PI) / 3;
+        this.hvacFan.add(blade);
+      }
+      this.rooftopGroup.add(this.hvacFan);
+
+      // 9. Beat-Synced 3D Neon Rooftop Signs
+      this.neonDeckMat = new T.MeshBasicMaterial({ map: this.tex.neonDeck });
+      const sign1 = new T.Mesh(new T.PlaneGeometry(2.3, 0.58), this.neonDeckMat);
+      sign1.position.set(-3.9, 3.15, -3.1);
+      this.rooftopGroup.add(sign1);
+
+      this.neonSectorMat = new T.MeshBasicMaterial({ map: this.tex.neonSector });
+      const sign2 = new T.Mesh(new T.PlaneGeometry(2.3, 0.58), this.neonSectorMat);
+      sign2.position.set(3.8, 2.35, -3.2);
+      this.rooftopGroup.add(sign2);
+
+      // 10. Volumetric Rooftop Floodlight Cones
+      const flGeo = new T.ConeGeometry(2.6, 8.5, 24, 1, true);
+      const fl1 = new T.Mesh(
+        flGeo,
+        new T.MeshBasicMaterial({
+          color: 0xaad4ff,
+          transparent: true,
+          opacity: 0.045,
+          side: T.DoubleSide,
+          depthWrite: false,
+          blending: T.AdditiveBlending
+        })
+      );
+      fl1.position.set(-5.8, 4.4, -5.5);
+      fl1.rotation.z = -0.45;
+      this.rooftopGroup.add(fl1);
+
+      const fl2 = new T.Mesh(
+        flGeo,
+        new T.MeshBasicMaterial({
+          color: 0xffd29d,
+          transparent: true,
+          opacity: 0.042,
+          side: T.DoubleSide,
+          depthWrite: false,
+          blending: T.AdditiveBlending
+        })
+      );
+      fl2.position.set(6.2, 4.6, -5.8);
+      fl2.rotation.z = 0.42;
+      this.rooftopGroup.add(fl2);
+
+      // 11. Distant 3D Industrial City Skyline Towers & Blinking Beacons
+      this.beacons = [];
+      let seed = 109;
       const sRand = () => {
         seed = (seed * 1664525 + 1013904223) % 4294967296;
         return seed / 4294967296;
       };
-      this.skyline = [];
-      for (let bx = -1350; bx <= 1350; bx += 95) {
-        const w = 65 + sRand() * 90;
-        const h = 150 + sRand() * 340;
-        const windows = [];
-        for (let wy = 24; wy < h - 24; wy += 24) {
-          for (let wx = 10; wx < w - 12; wx += 18) {
-            if (sRand() < 0.24) {
-              windows.push({
-                x: wx,
-                y: wy,
-                warm: sRand() < 0.72
-              });
-            }
-          }
+      const towerMat = new T.MeshStandardMaterial({
+        map: this.tex.windows,
+        emissiveMap: this.tex.windows,
+        emissive: new T.Color(0xffffff),
+        emissiveIntensity: 0.35,
+        roughness: 0.85
+      });
+      const beaconMat = new T.MeshBasicMaterial({ color: 0xff3b3b });
+      for (let tx = -18; tx <= 18; tx += 2.4) {
+        const bw = 1.5 + sRand() * 1.4;
+        const bh = 3.2 + sRand() * 6.5;
+        const tz = -9.5 - sRand() * 7.5;
+        const tower = new T.Mesh(new T.BoxGeometry(bw, bh, bw * 0.8), towerMat);
+        tower.position.set(tx, bh * 0.5 - 1.5, tz);
+        this.rooftopGroup.add(tower);
+        if (bh > 6.8) {
+          const b = new T.Mesh(new T.SphereGeometry(0.08, 8, 8), beaconMat);
+          b.position.set(tx, bh - 1.42, tz);
+          this.rooftopGroup.add(b);
+          this.beacons.push(b);
         }
-        this.skyline.push({
-          x: bx,
-          w,
-          h,
-          hasBeacon: h > 360 && sRand() < 0.55,
-          windows
-        });
       }
 
-      // Sprouting concrete-fissure weed tufts along playable deck (-520..+520)
-      this.crackWeeds = [];
-      const weedXs = [-495, -455, -310, -225, -165, -45, 72, 148, 215, 325, 452, 505];
-      weedXs.forEach((wx, idx) => {
-        const blades = [];
-        const count = 4 + (idx % 3);
-        for (let b = 0; b < count; b++) {
-          blades.push({
-            dx: (b - count / 2) * 3.8,
-            h: 11 + ((idx * 7 + b * 5) % 13),
-            lean: ((b - count / 2) * 0.22)
-          });
+      // 12. Subtle Rain-Matted Curb Tufts tucked cleanly along the rear perimeter fence seam (z = -1.96m)
+      this.weedTufts = [];
+      const weedMat = new T.MeshStandardMaterial({ color: 0x2a3b2c, roughness: 0.92, side: T.DoubleSide });
+      const bladeGeoW = new T.ConeGeometry(0.015, 0.14, 3);
+      bladeGeoW.translate(0, 0.07, 0);
+      [-4.9, -3.5, -2.1, -0.6, 0.9, 2.4, 3.9, 4.95].forEach((wx) => {
+        const tuft = new T.Group();
+        tuft.position.set(wx, 0.005, -1.96);
+        for (let b = 0; b < 4; b++) {
+          const bl = new T.Mesh(bladeGeoW, weedMat);
+          bl.position.set((b - 1.5) * 0.026, 0, ((b % 2) - 0.5) * 0.03);
+          bl.rotation.z = (b - 1.5) * 0.24;
+          tuft.add(bl);
         }
-        this.crackWeeds.push({ x: wx, yOff: (idx % 2 === 0 ? -18 : 22), blades });
+        this.rooftopGroup.add(tuft);
+        this.weedTufts.push({ group: tuft, wx });
       });
+
+      // 13. Subtle Painted Rooftop Center Combat Lane Marking (reinforces 3D perspective depth!)
+      const laneMat = new T.MeshBasicMaterial({
+        color: 0xd99b41,
+        transparent: true,
+        opacity: 0.14,
+        side: T.DoubleSide
+      });
+      const centerRing = new T.Mesh(new T.RingGeometry(1.42, 1.48, 48), laneMat);
+      centerRing.rotation.x = -Math.PI / 2;
+      centerRing.position.set(0, 0.004, 0);
+      this.rooftopGroup.add(centerRing);
+
+      // 14. Foreground Parallax Safety Guardrail (z = +2.38m)
+      const fgRailMat = new T.MeshStandardMaterial({ color: 0x161d28, roughness: 0.42, metalness: 0.78 });
+      const fgBar = new T.Mesh(new T.CylinderGeometry(0.032, 0.032, 14, 8), fgRailMat);
+      fgBar.rotation.z = Math.PI / 2;
+      fgBar.position.set(0, 0.36, 2.42);
+      this.rooftopGroup.add(fgBar);
+
+      this.scene.add(this.rooftopGroup);
     }
 
-    // 52.0° Horizontal FOV 2.5D Perspective Projection (calibrated for 16:9 & responsive viewports)
-    project(wx, wy, wz, cam) {
-      const depth = Math.max(40, wy + cam.y);
-      const focal =
-        (Math.min(this.width * 0.46, this.height * 0.78) / this.C.CAMERA.TAN_HALF_HFOV) * 0.56;
-      const scale = focal / depth;
-      const horizonY = this.height * (cam.z < 65 ? 0.54 : 0.59);
+    // === SCULPTED 3D ARTICULATED FIGHTER RIG: THE VIPER (1.70m Agile Martial Counter-Striker) ===
+    _buildViperRig() {
+      const T = global.THREE;
+      const root = new T.Group();
+
+      // Tactile high-contrast PBR materials catching dual-neon reflections
+      const jacketMat = new T.MeshStandardMaterial({ color: 0x2d3a4e, roughness: 0.44, metalness: 0.26 });
+      const vestTrimMat = new T.MeshStandardMaterial({ color: 0x5c708a, roughness: 0.30, metalness: 0.72 });
+      const trouserMat = new T.MeshStandardMaterial({ color: 0x1e2736, roughness: 0.62, metalness: 0.14 });
+      const skinMat = new T.MeshStandardMaterial({ color: 0xd89f7b, roughness: 0.42, metalness: 0.04 });
+      const crimsonMat = new T.MeshStandardMaterial({
+        color: 0xf03e4d,
+        emissive: 0x7a121b,
+        emissiveIntensity: 0.68,
+        roughness: 0.42
+      });
+      const wrapMat = new T.MeshStandardMaterial({
+        color: 0xf1f5f9,
+        emissive: 0x2e1a1a,
+        emissiveIntensity: 0.28,
+        roughness: 0.56
+      });
+      const eyeGlowMat = new T.MeshBasicMaterial({ color: 0xfff3d6 });
+      const bootMat = new T.MeshStandardMaterial({ color: 0x181f2a, roughness: 0.38, metalness: 0.42 });
+      const hairMat = new T.MeshStandardMaterial({ color: 0x121822, roughness: 0.48, metalness: 0.18 });
+
+      const pelvis = new T.Group();
+      pelvis.position.set(0, 0.92, 0);
+      root.add(pelvis);
+
+      // Sculpted Hip + Tactical Sash Belt + Side Coat Flap
+      const hipMesh = new T.Mesh(new T.CylinderGeometry(0.142, 0.155, 0.18, 12), trouserMat);
+      hipMesh.castShadow = true;
+      pelvis.add(hipMesh);
+
+      const belt = new T.Mesh(new T.CylinderGeometry(0.162, 0.162, 0.085, 14), crimsonMat);
+      belt.position.y = 0.045;
+      pelvis.add(belt);
+
+      const beltBuckle = new T.Mesh(new T.BoxGeometry(0.06, 0.065, 0.09), vestTrimMat);
+      beltBuckle.position.set(0.14, 0.045, 0);
+      pelvis.add(beltBuckle);
+
+      // Torso / Athletic V-Taper Martial Jacket
+      const torso = new T.Group();
+      torso.position.y = 0.08;
+      pelvis.add(torso);
+
+      const chestMesh = new T.Mesh(new T.CylinderGeometry(0.205, 0.132, 0.45, 12), jacketMat);
+      chestMesh.position.y = 0.24;
+      chestMesh.scale.set(0.96, 1.0, 1.24);
+      chestMesh.castShadow = true;
+      torso.add(chestMesh);
+
+      // Sculpted Titanium-Trimmed Chest Harness & Diagonal Crimson Strap
+      const chestPlate = new T.Mesh(new T.BoxGeometry(0.16, 0.22, 0.30), vestTrimMat);
+      chestPlate.position.set(0.09, 0.30, 0);
+      chestPlate.rotation.z = -0.10;
+      torso.add(chestPlate);
+
+      const chestStrap = new T.Mesh(new T.BoxGeometry(0.24, 0.042, 0.36), crimsonMat);
+      chestStrap.position.set(0.05, 0.29, 0);
+      chestStrap.rotation.x = 0.55;
+      torso.add(chestStrap);
+
+      // Popped Tactical High Collar
+      const collar = new T.Mesh(new T.CylinderGeometry(0.125, 0.115, 0.08, 14, 1, true), crimsonMat);
+      collar.position.y = 0.47;
+      torso.add(collar);
+
+      // Sculpted Martial-Arts Head + Expressive Eyes + Swept Spiked Hair + Fluttering 2-Tail Headband!
+      const head = new T.Group();
+      head.position.set(0.02, 0.54, 0);
+      torso.add(head);
+
+      const neck = new T.Mesh(new T.CylinderGeometry(0.054, 0.066, 0.11, 10), skinMat);
+      neck.position.y = -0.04;
+      head.add(neck);
+
+      const cranium = new T.Mesh(new T.SphereGeometry(0.112, 16, 14), skinMat);
+      cranium.scale.set(1.06, 1.15, 0.94);
+      cranium.position.y = 0.075;
+      cranium.castShadow = true;
+      head.add(cranium);
+
+      // Crisp Jawline & Brow Visor Ridge
+      const jaw = new T.Mesh(new T.BoxGeometry(0.11, 0.065, 0.125), skinMat);
+      jaw.position.set(0.04, 0.015, 0);
+      head.add(jaw);
+
+      // Focused Glowing Eyes under Crimson Headband
+      [-0.042, 0.042].forEach((ez) => {
+        const eye = new T.Mesh(new T.BoxGeometry(0.028, 0.018, 0.032), eyeGlowMat);
+        eye.position.set(0.108, 0.088, ez);
+        head.add(eye);
+      });
+
+      // Swept Dynamic Martial Hair Crown + Back Spikes
+      const hairCap = new T.Mesh(new T.SphereGeometry(0.12, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.56), hairMat);
+      hairCap.position.set(-0.015, 0.092, 0);
+      head.add(hairCap);
+
+      for (let hs = 0; hs < 3; hs++) {
+        const spike = new T.Mesh(new T.ConeGeometry(0.045, 0.14, 5), hairMat);
+        spike.position.set(-0.095, 0.14 - hs * 0.035, (hs - 1) * 0.045);
+        spike.rotation.z = 1.15 + hs * 0.14;
+        head.add(spike);
+      }
+
+      const band = new T.Mesh(new T.CylinderGeometry(0.122, 0.122, 0.038, 16), crimsonMat);
+      band.position.y = 0.118;
+      head.add(band);
+
+      // Twin Dynamic Fluttering Crimson Headband Ribbons!
+      const bandTailA = new T.Mesh(new T.BoxGeometry(0.32, 0.028, 0.014), crimsonMat);
+      bandTailA.geometry.translate(-0.16, 0, 0);
+      bandTailA.position.set(-0.11, 0.118, 0.03);
+      head.add(bandTailA);
+
+      const bandTailB = new T.Mesh(new T.BoxGeometry(0.26, 0.024, 0.014), crimsonMat);
+      bandTailB.geometry.translate(-0.13, 0, 0);
+      bandTailB.position.set(-0.11, 0.108, -0.03);
+      head.add(bandTailB);
+
+      // Articulated 3D Arms (Left = Rear Z-, Right = Lead Z+)
+      const makeArm = (zSign) => {
+        const sh = new T.Group();
+        sh.position.set(0, 0.41, zSign * 0.23);
+        torso.add(sh);
+
+        // Sculpted Armor-Trimmed Deltoid Cap
+        const deltoid = new T.Mesh(new T.SphereGeometry(0.082, 12, 10), jacketMat);
+        deltoid.scale.set(1.08, 0.95, 1.05);
+        sh.add(deltoid);
+
+        const shTrim = new T.Mesh(new T.TorusGeometry(0.072, 0.015, 6, 14), crimsonMat);
+        shTrim.rotation.x = Math.PI / 2;
+        shTrim.position.y = -0.05;
+        sh.add(shTrim);
+
+        const upper = new T.Mesh(new T.CylinderGeometry(0.058, 0.050, 0.27, 10), jacketMat);
+        upper.position.y = -0.14;
+        upper.castShadow = true;
+        sh.add(upper);
+
+        const elbow = new T.Group();
+        elbow.position.y = -0.27;
+        sh.add(elbow);
+
+        // Tapered Athletic Taped Forearm + Metallic Wrist Guard + Sculpted Fist!
+        const fore = new T.Mesh(new T.CylinderGeometry(0.056, 0.044, 0.25, 10), wrapMat);
+        fore.position.y = -0.125;
+        fore.castShadow = true;
+        elbow.add(fore);
+
+        const bracer = new T.Mesh(new T.CylinderGeometry(0.060, 0.054, 0.09, 10), vestTrimMat);
+        bracer.position.y = -0.10;
+        elbow.add(bracer);
+
+        const fist = new T.Mesh(new T.BoxGeometry(0.118, 0.11, 0.108), wrapMat);
+        fist.position.y = -0.27;
+        fist.castShadow = true;
+        elbow.add(fist);
+
+        const knuckleTape = new T.Mesh(new T.BoxGeometry(0.126, 0.044, 0.116), crimsonMat);
+        knuckleTape.position.y = -0.285;
+        elbow.add(knuckleTape);
+
+        return { sh, elbow, fist };
+      };
+      const armL = makeArm(-1);
+      const armR = makeArm(1);
+
+      // Articulated 3D Legs with Metallic Knee Pads & Sculpted Combat Boots
+      const makeLeg = (zSign) => {
+        const hip = new T.Group();
+        hip.position.set(0, -0.05, zSign * 0.115);
+        pelvis.add(hip);
+
+        const thigh = new T.Mesh(new T.CylinderGeometry(0.088, 0.066, 0.42, 10), trouserMat);
+        thigh.position.y = -0.21;
+        thigh.castShadow = true;
+        hip.add(thigh);
+
+        const knee = new T.Group();
+        knee.position.y = -0.42;
+        hip.add(knee);
+
+        const kneePad = new T.Mesh(new T.BoxGeometry(0.085, 0.11, 0.095), vestTrimMat);
+        kneePad.position.set(0.042, 0.0, 0);
+        knee.add(kneePad);
+
+        const shin = new T.Mesh(new T.CylinderGeometry(0.066, 0.048, 0.40, 10), trouserMat);
+        shin.position.y = -0.20;
+        shin.castShadow = true;
+        knee.add(shin);
+
+        const strap = new T.Mesh(new T.CylinderGeometry(0.058, 0.058, 0.052, 10), crimsonMat);
+        strap.position.y = -0.29;
+        knee.add(strap);
+
+        const boot = new T.Mesh(new T.BoxGeometry(0.24, 0.10, 0.11), bootMat);
+        boot.position.set(0.04, -0.41, 0);
+        boot.castShadow = true;
+        knee.add(boot);
+
+        return { hip, knee };
+      };
+      const legL = makeLeg(-1);
+      const legR = makeLeg(1);
+
+      // 6-segment 3D Flowing Crimson Waist Sash
+      const sashSegs = [];
+      const sashGeo = new T.BoxGeometry(0.13, 0.036, 0.072);
+      for (let i = 0; i < 6; i++) {
+        const seg = new T.Mesh(sashGeo, crimsonMat);
+        seg.scale.set(1, 1, 1 - i * 0.08);
+        this.scene.add(seg);
+        sashSegs.push(seg);
+      }
+
+      // Active Guard Hexagonal Energy Shield
+      const guardShield = new T.Mesh(
+        new T.SphereGeometry(0.55, 8, 6, -Math.PI * 0.35, Math.PI * 0.7, Math.PI * 0.2, Math.PI * 0.6),
+        new T.MeshBasicMaterial({
+          color: 0x7dd3fc,
+          wireframe: true,
+          transparent: true,
+          opacity: 0.0
+        })
+      );
+      guardShield.position.set(0.32, 1.15, 0);
+      root.add(guardShield);
+
+      // 3D Energy Strike Arc Mesh (attached to Viper root!)
+      const slashArc = new T.Mesh(
+        new T.TorusGeometry(0.68, 0.055, 8, 24, Math.PI * 0.72),
+        new T.MeshBasicMaterial({
+          color: 0xff5a36,
+          transparent: true,
+          opacity: 0.0,
+          blending: T.AdditiveBlending,
+          depthWrite: false
+        })
+      );
+      slashArc.position.set(0.45, 1.25, 0.15);
+      root.add(slashArc);
+
       return {
-        x: this.width * 0.5 + (wx - cam.x + cam.shakeX) * scale,
-        y: horizonY - (wz - cam.z + cam.shakeZ) * scale,
-        scale
+        root,
+        pelvis,
+        torso,
+        head,
+        bandTailA,
+        bandTailB,
+        armL,
+        armR,
+        legL,
+        legR,
+        sashSegs,
+        guardShield,
+        slashArc,
+        skinMat
       };
     }
 
+    // === SCULPTED 3D ARTICULATED FIGHTER RIG: THE COLOSSUS (2.28m Brushed-Steel Hyper-Armored Juggernaut) ===
+    _buildColossusRig() {
+      const T = global.THREE;
+      const root = new T.Group();
+
+      // Rich reflective PBR gunmetal + brushed titanium + carbon hydraulics catching the PMREM environment!
+      const armorMain = new T.MeshStandardMaterial({ color: 0x4b627f, roughness: 0.28, metalness: 0.84 });
+      const armorDark = new T.MeshStandardMaterial({ color: 0x263242, roughness: 0.48, metalness: 0.46 });
+      const armorTrim = new T.MeshStandardMaterial({ color: 0x86a0bf, roughness: 0.20, metalness: 0.90 });
+      const glowMat = new T.MeshStandardMaterial({
+        color: 0x90d8ff,
+        emissive: 0x38bdf8,
+        emissiveIntensity: 1.85,
+        roughness: 0.18
+      });
+
+      const pelvis = new T.Group();
+      pelvis.position.set(0, 1.08, 0);
+      root.add(pelvis);
+
+      const hipBlock = new T.Mesh(new T.BoxGeometry(0.42, 0.24, 0.54), armorDark);
+      hipBlock.castShadow = true;
+      pelvis.add(hipBlock);
+
+      const waistBelt = new T.Mesh(new T.BoxGeometry(0.46, 0.09, 0.58), armorTrim);
+      waistBelt.position.y = 0.08;
+      pelvis.add(waistBelt);
+
+      const torso = new T.Group();
+      torso.position.y = 0.12;
+      pelvis.add(torso);
+
+      // Massive Top-Heavy Trapezoidal Armored Cuirass + Layered Sternum Plates
+      const chest = new T.Mesh(new T.CylinderGeometry(0.42, 0.25, 0.68, 8), armorMain);
+      chest.position.y = 0.36;
+      chest.scale.set(0.95, 1.0, 1.32);
+      chest.castShadow = true;
+      torso.add(chest);
+
+      const sternumPlate = new T.Mesh(new T.BoxGeometry(0.24, 0.42, 0.52), armorTrim);
+      sternumPlate.position.set(0.24, 0.43, 0);
+      sternumPlate.rotation.z = -0.14;
+      torso.add(sternumPlate);
+
+      // Glowing Arc-Reactor Core + Collarbone Energy Vents
+      const reactor = new T.Mesh(new T.CylinderGeometry(0.11, 0.11, 0.08, 12), glowMat);
+      reactor.rotation.z = Math.PI / 2;
+      reactor.position.set(0.34, 0.46, 0);
+      torso.add(reactor);
+
+      [-0.22, 0.22].forEach((vz) => {
+        const ventStrip = new T.Mesh(new T.BoxGeometry(0.18, 0.045, 0.12), glowMat);
+        ventStrip.position.set(0.26, 0.62, vz);
+        torso.add(ventStrip);
+      });
+
+      // Armored Collar Yoke & Twin Dorsal Reactor Thrusters
+      const collarYoke = new T.Mesh(new T.TorusGeometry(0.24, 0.06, 8, 14), armorTrim);
+      collarYoke.rotation.x = Math.PI / 2;
+      collarYoke.position.set(0.02, 0.70, 0);
+      torso.add(collarYoke);
+
+      const backPack = new T.Mesh(new T.BoxGeometry(0.28, 0.56, 0.50), armorDark);
+      backPack.position.set(-0.24, 0.44, 0);
+      torso.add(backPack);
+
+      [-0.16, 0.16].forEach((tz) => {
+        const thruster = new T.Mesh(new T.CylinderGeometry(0.085, 0.11, 0.34, 10), armorTrim);
+        thruster.position.set(-0.34, 0.54, tz);
+        thruster.rotation.z = 0.22;
+        torso.add(thruster);
+      });
+
+      // Armored Juggernaut Helmet + Jaw Guard + Glowing Cyan Visor Slit
+      const head = new T.Group();
+      head.position.set(0.08, 0.78, 0);
+      torso.add(head);
+
+      const helmet = new T.Mesh(new T.DodecahedronGeometry(0.178, 1), armorMain);
+      helmet.scale.set(1.06, 1.12, 0.98);
+      helmet.position.y = 0.12;
+      helmet.castShadow = true;
+      head.add(helmet);
+
+      const helmCrest = new T.Mesh(new T.BoxGeometry(0.24, 0.07, 0.07), armorTrim);
+      helmCrest.position.set(0.01, 0.27, 0);
+      head.add(helmCrest);
+
+      const jawGuard = new T.Mesh(new T.BoxGeometry(0.14, 0.09, 0.22), armorTrim);
+      jawGuard.position.set(0.11, 0.05, 0);
+      head.add(jawGuard);
+
+      const visor = new T.Mesh(new T.BoxGeometry(0.12, 0.048, 0.24), glowMat);
+      visor.position.set(0.145, 0.138, 0);
+      head.add(visor);
+
+      // Massive Articulated Armored Arms + Layered Pauldrons + Plasma Knuckle Piston Gauntlets!
+      const makeArm = (zSign) => {
+        const sh = new T.Group();
+        sh.position.set(0.02, 0.62, zSign * 0.49);
+        torso.add(sh);
+
+        const pauldron = new T.Mesh(new T.SphereGeometry(0.22, 14, 10), armorTrim);
+        pauldron.scale.set(1.12, 0.95, 1.18);
+        pauldron.position.y = 0.04;
+        pauldron.castShadow = true;
+        sh.add(pauldron);
+
+        const shFin = new T.Mesh(new T.BoxGeometry(0.28, 0.07, 0.34), armorMain);
+        shFin.position.set(0, 0.18, zSign * 0.06);
+        shFin.rotation.x = zSign * -0.25;
+        sh.add(shFin);
+
+        const upper = new T.Mesh(new T.CylinderGeometry(0.125, 0.11, 0.40, 10), armorDark);
+        upper.position.y = -0.20;
+        upper.castShadow = true;
+        sh.add(upper);
+
+        const elbow = new T.Group();
+        elbow.position.y = -0.40;
+        sh.add(elbow);
+
+        // Hydraulic Elbow Joint Ring
+        const elbowRing = new T.Mesh(new T.CylinderGeometry(0.135, 0.135, 0.08, 10), armorTrim);
+        elbow.add(elbowRing);
+
+        // Giant Industrial Piston Forearm & Beveled Plasma Gauntlet
+        const fore = new T.Mesh(new T.CylinderGeometry(0.158, 0.132, 0.40, 8), armorMain);
+        fore.position.y = -0.20;
+        fore.castShadow = true;
+        elbow.add(fore);
+
+        const gauntlet = new T.Mesh(new T.BoxGeometry(0.30, 0.28, 0.28), armorTrim);
+        gauntlet.position.y = -0.42;
+        gauntlet.castShadow = true;
+        elbow.add(gauntlet);
+
+        // Glowing Plasma Knuckle Bar & Piston Vent
+        const knuckleGlow = new T.Mesh(new T.BoxGeometry(0.06, 0.14, 0.29), glowMat);
+        knuckleGlow.position.set(0.13, -0.44, 0);
+        elbow.add(knuckleGlow);
+
+        const vent = new T.Mesh(new T.CylinderGeometry(0.075, 0.075, 0.32, 12), glowMat);
+        vent.rotation.z = Math.PI / 2;
+        vent.position.y = -0.42;
+        elbow.add(vent);
+
+        return { sh, elbow, gauntlet };
+      };
+      const armL = makeArm(-1);
+      const armR = makeArm(1);
+
+      // Heavy Armored Legs with Glowing Knee Stabilizers & Riveted War-Boots
+      const makeLeg = (zSign) => {
+        const hip = new T.Group();
+        hip.position.set(0, -0.08, zSign * 0.21);
+        pelvis.add(hip);
+
+        const thigh = new T.Mesh(new T.CylinderGeometry(0.15, 0.122, 0.50, 10), armorDark);
+        thigh.position.y = -0.25;
+        thigh.castShadow = true;
+        hip.add(thigh);
+
+        const thighPlate = new T.Mesh(new T.BoxGeometry(0.14, 0.34, 0.22), armorMain);
+        thighPlate.position.set(0.08, -0.24, 0);
+        hip.add(thighPlate);
+
+        const knee = new T.Group();
+        knee.position.y = -0.50;
+        hip.add(knee);
+
+        const kneeCap = new T.Mesh(new T.BoxGeometry(0.20, 0.18, 0.20), armorTrim);
+        kneeCap.position.set(0.07, 0, 0);
+        knee.add(kneeCap);
+
+        const kneeGlow = new T.Mesh(new T.BoxGeometry(0.04, 0.08, 0.16), glowMat);
+        kneeGlow.position.set(0.165, 0, 0);
+        knee.add(kneeGlow);
+
+        const shin = new T.Mesh(new T.CylinderGeometry(0.14, 0.118, 0.48, 10), armorMain);
+        shin.position.y = -0.24;
+        shin.castShadow = true;
+        knee.add(shin);
+
+        const boot = new T.Mesh(new T.BoxGeometry(0.40, 0.16, 0.24), armorTrim);
+        boot.position.set(0.07, -0.48, 0);
+        boot.castShadow = true;
+        knee.add(boot);
+
+        return { hip, knee };
+      };
+      const legL = makeLeg(-1);
+      const legR = makeLeg(1);
+
+      // 3D Hyper-Armor Hexagonal Shimmer Dome
+      const armorDome = new T.Mesh(
+        new T.IcosahedronGeometry(1.06, 1),
+        new T.MeshBasicMaterial({
+          color: 0xe2e8f0,
+          wireframe: true,
+          transparent: true,
+          opacity: 0.0
+        })
+      );
+      armorDome.position.set(0, 1.35, 0);
+      root.add(armorDome);
+
+      return {
+        root,
+        pelvis,
+        torso,
+        head,
+        armL,
+        armR,
+        legL,
+        legR,
+        glowMat,
+        armorDome
+      };
+    }
+
+    // === 3D RAIN STREAKS, RIPPLES, SPARKS & TEXTURED OVERDRIVE FISSURE CRATERS ===
+    _buildDynamicVFXPools() {
+      const T = global.THREE;
+
+      // 1. 3D Slanted Rain Streaks (260 lines in 3D space!)
+      this.rainCount = 260;
+      this.rainData = [];
+      const rainPositions = new Float32Array(this.rainCount * 6);
+      for (let i = 0; i < this.rainCount; i++) {
+        const drop = {
+          x: (Math.random() - 0.5) * 16,
+          y: Math.random() * 6.5,
+          z: (Math.random() - 0.5) * 7.0,
+          spd: 7.5 + Math.random() * 4.5,
+          len: 0.28 + Math.random() * 0.22
+        };
+        this.rainData.push(drop);
+      }
+      const rainGeo = new T.BufferGeometry();
+      rainGeo.setAttribute('position', new T.BufferAttribute(rainPositions, 3));
+      this.rainLines = new T.LineSegments(
+        rainGeo,
+        new T.LineBasicMaterial({ color: 0xbcd4ec, transparent: true, opacity: 0.34 })
+      );
+      this.scene.add(this.rainLines);
+
+      // 2. Pooled 3D Puddle Ripple Rings
+      this.rippleMeshes = [];
+      const ripGeo = new T.RingGeometry(0.08, 0.11, 24);
+      ripGeo.rotateX(-Math.PI / 2);
+      for (let i = 0; i < 20; i++) {
+        const m = new T.Mesh(
+          ripGeo,
+          new T.MeshBasicMaterial({ color: 0xbae6fd, transparent: true, opacity: 0, side: T.DoubleSide })
+        );
+        m.visible = false;
+        this.scene.add(m);
+        this.rippleMeshes.push(m);
+      }
+
+      // 3. Pooled 3D Spark / Debris Cubes
+      this.sparkMeshes = [];
+      const spGeo = new T.BoxGeometry(0.05, 0.05, 0.05);
+      for (let i = 0; i < 64; i++) {
+        const m = new T.Mesh(spGeo, new T.MeshBasicMaterial({ color: 0xffaa4c }));
+        m.visible = false;
+        this.scene.add(m);
+        this.sparkMeshes.push(m);
+      }
+
+      // 4. Pooled 3D Eroding Overdrive Concrete Fissure Craters (cracked scorched concrete decal!)
+      this.craterMeshes = [];
+      const craterGeo = new T.PlaneGeometry(1.75, 1.75);
+      craterGeo.rotateX(-Math.PI / 2);
+      for (let i = 0; i < 5; i++) {
+        const m = new T.Mesh(
+          craterGeo,
+          new T.MeshBasicMaterial({
+            map: this.tex.crater,
+            transparent: true,
+            opacity: 0.92,
+            depthWrite: false
+          })
+        );
+        m.visible = false;
+        this.scene.add(m);
+        this.craterMeshes.push(m);
+      }
+    }
+
+    // === MAIN RENDER PASS (60 FPS WebGL 3D + 2D Projected Tactical HUD/Telegraph Overlay) ===
     render(engine, dtSec) {
       this.time += dtSec * engine.globalTimeDilation;
-      const ctx = this.ctx;
-      const w = this.width;
-      const h = this.height;
-      const cam = engine.camera;
-
-      if (engine.mode === 'VOID') {
-        this._renderChiaroscuroVoid(engine, cam);
-        return;
-      }
-
-      const isRedline = engine.round >= 3;
+      const isVoid = engine.mode === 'VOID';
+      const isRedline = engine.round >= 3 && !isVoid;
       const beat = RS.Audio.beatPulse || 0;
 
-      // 1. Stormy Overcast Sky & Distant Skyline
-      this._renderSkyAndSkyline(ctx, cam, isRedline, beat);
+      // Toggle Chiaroscuro Void vs Rooftop Arena cleanly
+      this.voidGroup.visible = isVoid;
+      this.rooftopGroup.visible = !isVoid;
 
-      // 2. Background Rain Streaks (Layer 0)
-      this._updateAndRenderRain(ctx, 0, engine.globalTimeDilation, isRedline);
-
-      // 3. Midground Industrial Rooftop Props (Shed, HVAC, Chain-Link Fence, Walls)
-      this._renderMidgroundRooftop(ctx, cam, isRedline, beat);
-
-      // 4. Playable Wet Concrete Deck + Real-Time Puddle Mirror Reflections + Ripples + Cracks
-      this._renderCombatDeck(ctx, engine, cam, isRedline, beat);
-
-      // 5. Crack Weeds (Wind sway + Radial Boot Bend!)
-      this._renderCrackWeeds(ctx, engine, cam);
-
-      // 6. Combat Plane Entities: Afterimages, Fighters, Strike Ribbons, Telegraphs
-      this._renderAfterimages(ctx, engine, cam);
-      this._renderColossus(ctx, engine, cam, false);
-      this._renderViper(ctx, engine, cam, false);
-      this._renderStrikeTrails(ctx, engine, cam);
-      this._renderDoubleCodedTelegraphs(ctx, engine, cam);
-
-      // 7. Particles & Floating Combat Callouts
-      this._renderParticles(ctx, engine, cam);
-      this._renderFloatingTexts(ctx, engine, cam);
-
-      // 8. Combat Plane & Foreground Rain + Blurred Foreground Guardrail Lip
-      this._updateAndRenderRain(ctx, 1, engine.globalTimeDilation, isRedline);
-      this._renderForegroundParallax(ctx, cam);
-      this._updateAndRenderRain(ctx, 2, engine.globalTimeDilation, isRedline);
-
-      // 9. Training Mode 2D Virtual AABBs Overlay (Pushbox / Hurtbox / Active Hitbox)
-      if (engine.trainingMode) {
-        this._renderTrainingBoxes(ctx, engine, cam);
-      }
-
-      // 10. Post-Processing: Guided Slip Dilation Tint, Vignette, Impact Flash, Strict Scene Fringe
-      this._renderPostProcess(ctx, engine, isRedline, w, h);
-    }
-
-    // === CHIAROSCURO VOID FACE-OFF (Pre-Match Live 60 FPS Rig!) ===
-    _renderChiaroscuroVoid(engine, cam) {
-      const ctx = this.ctx;
-      const w = this.width;
-      const h = this.height;
-
-      // Deep noir obsidian gradient
-      const bg = ctx.createLinearGradient(0, 0, 0, h);
-      bg.addColorStop(0, '#05070a');
-      bg.addColorStop(0.62, '#0b0f15');
-      bg.addColorStop(1, '#040507');
-      ctx.fillStyle = bg;
-      ctx.fillRect(0, 0, w, h);
-
-      // Twin Creed-III Chiaroscuro Top-Lit Volumetric Cones (Warm Crimson left / Steel Blue right)
-      const vPos = this.project(engine.viper.x, 0, 0, cam);
-      const cPos = this.project(engine.colossus.x, 0, 0, cam);
-
-      ctx.save();
-      ctx.globalCompositeOperation = 'screen';
-      const gV = ctx.createRadialGradient(vPos.x, h * 0.25, 10, vPos.x, h * 0.55, w * 0.34);
-      gV.addColorStop(0, 'rgba(255, 96, 56, 0.22)');
-      gV.addColorStop(0.6, 'rgba(255, 72, 42, 0.06)');
-      gV.addColorStop(1, 'rgba(0,0,0,0)');
-      ctx.fillStyle = gV;
-      ctx.fillRect(0, 0, w, h);
-
-      const gC = ctx.createRadialGradient(cPos.x, h * 0.22, 12, cPos.x, h * 0.54, w * 0.36);
-      gC.addColorStop(0, 'rgba(116, 192, 252, 0.22)');
-      gC.addColorStop(0.6, 'rgba(59, 130, 246, 0.06)');
-      gC.addColorStop(1, 'rgba(0,0,0,0)');
-      ctx.fillStyle = gC;
-      ctx.fillRect(0, 0, w, h);
-      ctx.restore();
-
-      // Subtle glossy wet void floor line
-      const floorY = vPos.y;
-      const fGrad = ctx.createLinearGradient(0, floorY, 0, h);
-      fGrad.addColorStop(0, '#141a23');
-      fGrad.addColorStop(0.18, '#090d12');
-      fGrad.addColorStop(1, '#040507');
-      ctx.fillStyle = fGrad;
-      ctx.fillRect(0, floorY, w, h - floorY);
-
-      ctx.strokeStyle = 'rgba(255,255,255,0.08)';
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(0, floorY);
-      ctx.lineTo(w, floorY);
-      ctx.stroke();
-
-      // Reflections on void wet floor
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(0, floorY, w, h - floorY);
-      ctx.clip();
-      ctx.globalAlpha = 0.24;
-      this._renderColossus(ctx, engine, cam, true);
-      this._renderViper(ctx, engine, cam, true);
-      ctx.restore();
-
-      // Live 60 FPS standing fighters in Chiaroscuro Void
-      this._renderColossus(ctx, engine, cam, false);
-      this._renderViper(ctx, engine, cam, false);
-
-      // Slow misty rain particles catching the twin spotlights
-      this._updateAndRenderRain(ctx, 1, 0.4, false);
-    }
-
-    _renderSkyAndSkyline(ctx, cam, isRedline, beat) {
-      const w = this.width;
-      const h = this.height;
-      const horizonY = h * 0.59;
-
-      const sky = ctx.createLinearGradient(0, 0, 0, horizonY + 50);
-      if (isRedline) {
-        sky.addColorStop(0, '#120a0d');
-        sky.addColorStop(0.45, '#261419');
-        sky.addColorStop(1, '#361d1e');
+      // Atmosphere & Redline Color Grading
+      if (isVoid) {
+        this.scene.background.setHex(0x05070c);
+        this.scene.fog.color.setHex(0x05070c);
+        this.scene.fog.density = 0.065;
+        this.keyLight.intensity = 1.1;
+        this.shedLampLight.intensity = 0;
+      } else if (isRedline) {
+        this.scene.background.setHex(0x160a0e);
+        this.scene.fog.color.setHex(0x1e0e13);
+        this.scene.fog.density = 0.044;
+        this.keyLight.intensity = 1.65;
+        this.shedLampLight.intensity = 4.2 + beat * 1.4;
       } else {
-        sky.addColorStop(0, '#090e16');
-        sky.addColorStop(0.5, '#131d2a');
-        sky.addColorStop(1, '#202d3c');
+        this.scene.background.setHex(0x0b121c);
+        this.scene.fog.color.setHex(0x101a28);
+        this.scene.fog.density = 0.040;
+        this.keyLight.intensity = 1.55;
+        this.shedLampLight.intensity = 3.4 + beat * 1.0;
       }
-      ctx.fillStyle = sky;
-      ctx.fillRect(0, 0, w, h);
 
-      // Volumetric distant floodlights cutting through rain mist
-      ctx.save();
-      ctx.globalCompositeOperation = 'screen';
-      const fl1 = this.project(-420, 750, 260, cam);
-      const fl2 = this.project(460, 750, 290, cam);
-      [
-        { p: fl1, col: isRedline ? 'rgba(255,95,60,0.12)' : 'rgba(186,216,245,0.11)', ang: 0.45 },
-        { p: fl2, col: isRedline ? 'rgba(255,130,70,0.11)' : 'rgba(255,214,153,0.09)', ang: -0.4 }
-      ].forEach((beam) => {
-        const grad = ctx.createRadialGradient(beam.p.x, beam.p.y, 4, beam.p.x, beam.p.y, 340);
-        grad.addColorStop(0, beam.col);
-        grad.addColorStop(1, 'rgba(0,0,0,0)');
-        ctx.fillStyle = grad;
-        ctx.beginPath();
-        ctx.moveTo(beam.p.x, beam.p.y);
-        ctx.lineTo(beam.p.x + Math.sin(beam.ang - 0.35) * 440, beam.p.y + 390);
-        ctx.lineTo(beam.p.x + Math.sin(beam.ang + 0.35) * 440, beam.p.y + 390);
-        ctx.closePath();
-        ctx.fill();
-      });
-      ctx.restore();
+      // Animate spinning HVAC fan, beacons, and beat-synced neon
+      if (!isVoid) {
+        this.hvacFan.rotation.z -= dtSec * 3.8 * engine.globalTimeDilation;
+        const blink = Math.sin(this.time * 3.2) > 0.35;
+        for (let i = 0; i < this.beacons.length; i++) this.beacons[i].visible = blink;
+        this.neonDeckMat.color.setScalar(0.82 + beat * 0.35);
+        this.neonSectorMat.color.setScalar(0.82 + beat * 0.35);
 
-      // Distant city towers (wy = 950 parallax)
-      const blink = Math.sin(this.time * 3.2) > 0.4;
-      for (let i = 0; i < this.skyline.length; i++) {
-        const b = this.skyline[i];
-        const pBL = this.project(b.x, 950, 0, cam);
-        const pTR = this.project(b.x + b.w, 950, b.h, cam);
-        const bw = pTR.x - pBL.x;
-        const bh = pBL.y - pTR.y;
-        if (pTR.x < -50 || pBL.x > w + 50) continue;
-
-        ctx.fillStyle = isRedline ? '#140d11' : '#0d141d';
-        ctx.fillRect(pBL.x, pTR.y, bw, bh + 40);
-
-        // Lit distant windows
-        for (let j = 0; j < b.windows.length; j++) {
-          const win = b.windows[j];
-          const wx = pBL.x + (win.x / b.w) * bw;
-          const wy = pTR.y + (win.y / b.h) * bh;
-          ctx.fillStyle = win.warm
-            ? (isRedline ? 'rgba(255,140,85,0.28)' : 'rgba(255,198,125,0.24)')
-            : 'rgba(150,200,245,0.18)';
-          ctx.fillRect(wx, wy, Math.max(2, bw * 0.08), Math.max(2, bh * 0.025));
-        }
-
-        if (b.hasBeacon && blink) {
-          ctx.fillStyle = '#ef4444';
-          ctx.beginPath();
-          ctx.arc(pBL.x + bw * 0.5, pTR.y - 4, 2.2, 0, Math.PI * 2);
-          ctx.fill();
+        // Bend 3D crack grass radially around fighter boots!
+        const vx = engine.viper.x / 100;
+        const cx = engine.colossus.x / 100;
+        for (let i = 0; i < this.weedTufts.length; i++) {
+          const wt = this.weedTufts[i];
+          let bend = Math.sin(this.time * 2.8 + wt.wx * 3) * 0.14;
+          if (Math.abs(wt.wx - vx) < 0.55 && engine.viper.z < 20) {
+            bend += Math.sign(wt.wx - vx || 1) * (1 - Math.abs(wt.wx - vx) / 0.55) * 0.72;
+          }
+          if (Math.abs(wt.wx - cx) < 0.68) {
+            bend += Math.sign(wt.wx - cx || 1) * (1 - Math.abs(wt.wx - cx) / 0.68) * 0.85;
+          }
+          wt.group.rotation.z = -bend;
         }
       }
 
-      // Beat-synced rooftop neon signage (driven by Quartz beatPulse!)
-      const signP = this.project(-310, 560, 210, cam);
-      const signP2 = this.project(340, 540, 225, cam);
-      const neonAlpha = 0.45 + beat * 0.45;
-      ctx.save();
-      ctx.font = `700 ${Math.max(10, Math.round(28 * signP.scale))}px ui-monospace, Menlo, monospace`;
-      ctx.textAlign = 'center';
-      ctx.fillStyle = isRedline
-        ? `rgba(255, 78, 56, ${neonAlpha})`
-        : `rgba(255, 168, 76, ${neonAlpha})`;
-      ctx.fillText('DECK // 09', signP.x, signP.y);
-      ctx.fillStyle = isRedline
-        ? `rgba(255, 60, 172, ${neonAlpha})`
-        : `rgba(88, 196, 246, ${neonAlpha})`;
-      ctx.fillText('SECTOR IV', signP2.x, signP2.y);
-      ctx.restore();
-    }
+      // Pose Both Sculpted 3D Fighters with Dynamic Kinematic Animations!
+      this._animateViper3D(engine);
+      this._animateColossus3D(engine);
 
-    _renderMidgroundRooftop(ctx, cam, isRedline, beat) {
-      // Rusted Corrugated Maintenance Shed (wy = 285, x = -560..-230)
-      const sL = this.project(-560, 285, 0, cam);
-      const sR = this.project(-230, 285, 195, cam);
-      ctx.fillStyle = '#1f1b1a';
-      ctx.fillRect(sL.x, sR.y, sR.x - sL.x, sL.y - sR.y);
-      // Corrugated vertical ribs & subtle oxide rust tint
-      ctx.strokeStyle = 'rgba(92, 54, 42, 0.35)';
-      ctx.lineWidth = 2;
-      const ribStep = Math.max(5, (sR.x - sL.x) / 24);
-      for (let rx = sL.x + 4; rx < sR.x; rx += ribStep) {
-        ctx.beginPath();
-        ctx.moveTo(rx, sR.y);
-        ctx.lineTo(rx, sL.y);
-        ctx.stroke();
-      }
-      // Roof overhang & warm practical wall lamp
-      ctx.fillStyle = '#14171c';
-      ctx.fillRect(sL.x - 6, sR.y - 6, sR.x - sL.x + 12, 10);
-      const lamp = this.project(-275, 280, 155, cam);
-      const lg = ctx.createRadialGradient(lamp.x, lamp.y, 2, lamp.x, lamp.y, 52 * lamp.scale + 18);
-      lg.addColorStop(0, `rgba(255, 190, 110, ${0.75 + beat * 0.2})`);
-      lg.addColorStop(1, 'rgba(255, 140, 60, 0)');
-      ctx.fillStyle = lg;
-      ctx.beginPath();
-      ctx.arc(lamp.x, lamp.y, 52 * lamp.scale + 18, 0, Math.PI * 2);
-      ctx.fill();
+      // Update Channel 1 & Channel 2 Dynamic 3/4 Rim-Key Lights (lights edges AND front armor/jacket!)
+      this.viperRimLight.position.set(
+        engine.viper.x / 100 - engine.viper.facing * 0.45,
+        1.65 + (engine.viper.z * 0.50) / 100,
+        0.95
+      );
+      this.colossusRimLight.position.set(
+        engine.colossus.x / 100 - engine.colossus.facing * 0.55,
+        2.15,
+        1.15
+      );
 
-      // Rooftop HVAC Housing (wy = 270, x = 230..490)
-      const hL = this.project(240, 270, 0, cam);
-      const hR = this.project(495, 270, 128, cam);
-      ctx.fillStyle = '#1c232c';
-      ctx.fillRect(hL.x, hR.y, hR.x - hL.x, hL.y - hR.y);
-      ctx.strokeStyle = '#334155';
-      ctx.lineWidth = 1.5;
-      ctx.strokeRect(hL.x, hR.y, hR.x - hL.x, hL.y - hR.y);
-      // Spinning industrial fan grille
-      const fanC = this.project(330, 268, 66, cam);
-      const fanR = Math.max(8, 34 * fanC.scale);
-      ctx.fillStyle = '#0d1117';
-      ctx.beginPath();
-      ctx.arc(fanC.x, fanC.y, fanR, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = '#475569';
-      for (let b = 0; b < 4; b++) {
-        const ang = this.time * 2.2 + (b * Math.PI) / 2;
-        ctx.beginPath();
-        ctx.moveTo(fanC.x, fanC.y);
-        ctx.lineTo(fanC.x + Math.cos(ang) * fanR * 0.85, fanC.y + Math.sin(ang) * fanR * 0.85);
-        ctx.stroke();
-      }
+      // Update 3D Rain, Ripples, Sparks, Craters
+      this._updateDynamicVFX3D(engine, dtSec, isVoid, isRedline);
 
-      // Modular Chain-Link Perimeter Fence (wy = 195, 180 x 120 cm bays)
-      const fBL = this.project(-640, 195, 0, cam);
-      const fTR = this.project(640, 195, 138, cam);
-      ctx.save();
-      ctx.fillStyle = ctx.createPattern(this.textures.fence, 'repeat');
-      ctx.fillRect(fBL.x, fTR.y, fTR.x - fBL.x, fBL.y - fTR.y);
-      // Steel fence posts & top rail
-      ctx.strokeStyle = '#3c4755';
-      ctx.lineWidth = Math.max(2, 4 * fBL.scale);
-      ctx.beginPath();
-      ctx.moveTo(fBL.x, fTR.y);
-      ctx.lineTo(fTR.x, fTR.y);
-      ctx.stroke();
-      for (let px = -550; px <= 550; px += 183.33) {
-        const pB = this.project(px, 195, 0, cam);
-        const pT = this.project(px, 195, 144, cam);
-        ctx.beginPath();
-        ctx.moveTo(pB.x, pB.y);
-        ctx.lineTo(pT.x, pT.y);
-        ctx.stroke();
-      }
-      ctx.restore();
+      // Update True 2.5D Dynamic 3D Camera (Orbit, Dolly, Guided Slip Swoop, Impact Shake!)
+      this._updateCamera3D(engine, isVoid);
 
-      // Playable Arena Hard Perimeter Wall Markers (±550 cm)
-      [-550, 550].forEach((wallX) => {
-        const wBot = this.project(wallX, 0, 0, cam);
-        const wTop = this.project(wallX, 0, 160, cam);
-        const wBack = this.project(wallX, 175, 0, cam);
-        const wBackTop = this.project(wallX, 175, 160, cam);
-        ctx.fillStyle = '#181e26';
-        ctx.beginPath();
-        ctx.moveTo(wBot.x, wBot.y);
-        ctx.lineTo(wTop.x, wTop.y);
-        ctx.lineTo(wBackTop.x, wBackTop.y);
-        ctx.lineTo(wBack.x, wBack.y);
-        ctx.closePath();
-        ctx.fill();
-        // Industrial yellow/amber safety hazard stripe
-        ctx.strokeStyle = isRedline ? 'rgba(239,68,68,0.65)' : 'rgba(245,158,11,0.55)';
-        ctx.lineWidth = Math.max(2, 5 * wBot.scale);
-        ctx.beginPath();
-        ctx.moveTo(wBot.x, wBot.y);
-        ctx.lineTo(wTop.x, wTop.y);
-        ctx.stroke();
-      });
-    }
+      // Render WebGL 3D Scene!
+      this.renderer.render(this.scene, this.camera);
 
-    _renderCombatDeck(ctx, engine, cam, isRedline, beat) {
-      // Concrete slab quad from wy = 195 (back wall) to wy = -135 (foreground curb)
-      const bL = this.project(-660, 195, 0, cam);
-      const bR = this.project(660, 195, 0, cam);
-      const fR = this.project(660, -135, 0, cam);
-      const fL = this.project(-660, -135, 0, cam);
-
-      ctx.save();
-      ctx.beginPath();
-      ctx.moveTo(bL.x, bL.y);
-      ctx.lineTo(bR.x, bR.y);
-      ctx.lineTo(fR.x, fR.y);
-      ctx.lineTo(fL.x, fL.y);
-      ctx.closePath();
-      ctx.clip();
-
-      // Base rain-darkened concrete gradient + procedural grain overlay
-      const deckGrad = ctx.createLinearGradient(0, bL.y, 0, fL.y);
-      deckGrad.addColorStop(0, '#11161d'); // Contact darkening along back wall
-      deckGrad.addColorStop(0.25, '#1b222b');
-      deckGrad.addColorStop(0.85, '#151b22');
-      deckGrad.addColorStop(1, '#0e1218');
-      ctx.fillStyle = deckGrad;
-      ctx.fillRect(0, bL.y, this.width, fL.y - bL.y + 80);
-
-      ctx.globalAlpha = 0.34;
-      ctx.fillStyle = ctx.createPattern(this.textures.concrete, 'repeat');
-      ctx.fillRect(0, bL.y, this.width, fL.y - bL.y + 80);
-      ctx.globalAlpha = 1.0;
-
-      // Perspective Concrete Expansion Joints (every 150 cm)
-      ctx.strokeStyle = 'rgba(7, 10, 14, 0.72)';
-      ctx.lineWidth = 1.5;
-      for (let jx = -600; jx <= 600; jx += 150) {
-        const p1 = this.project(jx, 195, 0, cam);
-        const p2 = this.project(jx, -135, 0, cam);
-        ctx.beginPath();
-        ctx.moveTo(p1.x, p1.y);
-        ctx.lineTo(p2.x, p2.y);
-        ctx.stroke();
-      }
-      // Center combat plane seam line (subtle)
-      const sL = this.project(-620, 0, 0, cam);
-      const sR = this.project(620, 0, 0, cam);
-      ctx.strokeStyle = 'rgba(148, 163, 184, 0.08)';
-      ctx.beginPath();
-      ctx.moveTo(sL.x, sL.y);
-      ctx.lineTo(sR.x, sR.y);
-      ctx.stroke();
-
-      // Drainage grates along back edge
-      [-340, 0, 340].forEach((gx) => {
-        const g1 = this.project(gx - 38, 130, 0, cam);
-        const g2 = this.project(gx + 38, 95, 0, cam);
-        ctx.fillStyle = '#090c10';
-        ctx.fillRect(g1.x, g1.y, g2.x - g1.x, g2.y - g1.y);
-        ctx.strokeStyle = '#334155';
-        ctx.lineWidth = 1;
-        for (let k = 0; k < 6; k++) {
-          const sx = g1.x + ((g2.x - g1.x) * k) / 6;
-          ctx.beginPath();
-          ctx.moveTo(sx, g1.y);
-          ctx.lineTo(sx, g2.y);
-          ctx.stroke();
-        }
-      });
-
-      // === RAIN PUDDLES WITH REAL-TIME MIRROR REFLECTIONS + RIPPLES ===
-      const puddles = this.C.ARENA.PUDDLES;
-      for (let i = 0; i < puddles.length; i++) {
-        const pud = puddles[i];
-        const midX = (pud.x1 + pud.x2) * 0.5;
-        const halfW = (pud.x2 - pud.x1) * 0.5;
-        const pc = this.project(midX, -8, 0, cam);
-        const pEdge = this.project(midX + halfW, -8, 0, cam);
-        const pFront = this.project(midX, -58, 0, cam);
-        const rx = Math.max(20, Math.abs(pEdge.x - pc.x));
-        const ry = Math.max(8, Math.abs(pFront.y - pc.y));
-
-        ctx.save();
-        ctx.beginPath();
-        ctx.ellipse(pc.x, pc.y, rx, ry, 0, 0, Math.PI * 2);
-        ctx.clip();
-
-        // Wet mirror sky reflection sheen
-        const pGrad = ctx.createLinearGradient(pc.x, pc.y - ry, pc.x, pc.y + ry);
-        pGrad.addColorStop(0, isRedline ? 'rgba(62, 26, 30, 0.78)' : 'rgba(26, 40, 56, 0.80)');
-        pGrad.addColorStop(0.5, isRedline ? 'rgba(95, 40, 42, 0.55)' : 'rgba(42, 65, 88, 0.56)');
-        pGrad.addColorStop(1, 'rgba(12, 18, 25, 0.88)');
-        ctx.fillStyle = pGrad;
-        ctx.fillRect(pc.x - rx, pc.y - ry, rx * 2, ry * 2);
-
-        // Beat-pulsing neon reflection shimmer inside puddle
-        ctx.fillStyle =
-          i === 0
-            ? `rgba(255, 168, 76, ${0.08 + beat * 0.12})`
-            : i === 2
-            ? `rgba(88, 196, 246, ${0.08 + beat * 0.12})`
-            : `rgba(255, 110, 80, ${0.05 + beat * 0.08})`;
-        ctx.fillRect(pc.x - rx * 0.6, pc.y - ry * 0.8, rx * 1.2, ry * 1.6);
-
-        // Real-time flipped mirror reflections of both fighters!
-        ctx.globalAlpha = 0.28;
-        this._renderColossus(ctx, engine, cam, true);
-        this._renderViper(ctx, engine, cam, true);
-        ctx.globalAlpha = 1.0;
-
-        // Concentric animated raindrop ripple ellipses
-        for (let r = 0; r < engine.puddleRipples.length; r++) {
-          const rip = engine.puddleRipples[r];
-          if (rip.x < pud.x1 || rip.x > pud.x2) continue;
-          const rp = this.project(rip.x, rip.yOffset, 0, cam);
-          ctx.strokeStyle = `rgba(186, 224, 255, ${rip.alpha * 0.55})`;
-          ctx.lineWidth = 1.1;
-          ctx.beginPath();
-          ctx.ellipse(rp.x, rp.y, rip.radius * rp.scale, rip.radius * rp.scale * 0.32, 0, 0, Math.PI * 2);
-          ctx.stroke();
-        }
-        ctx.restore();
-
-        // Crisp puddle meniscus highlight rim
-        ctx.strokeStyle = 'rgba(165, 200, 232, 0.16)';
-        ctx.lineWidth = 1.2;
-        ctx.beginPath();
-        ctx.ellipse(pc.x, pc.y, rx, ry, 0, 0, Math.PI * 2);
-        ctx.stroke();
-      }
-
-      // === ERODING OVERDRIVE RADIAL IMPACT CRACK DECALS ===
-      for (let i = 0; i < engine.impactCracks.length; i++) {
-        const cr = engine.impactCracks[i];
-        const cp = this.project(cr.x, 0, 0, cam);
-        // Erode outer crack radius smoothly from 1.0 -> 0.0 instead of ugly alpha fade!
-        const erodeProgress = Math.max(0, (cr.age - cr.maxAge * 0.45) / (cr.maxAge * 0.55));
-        const reach = (1 - erodeProgress) * 72 * cp.scale;
-        if (reach <= 2) continue;
-
-        ctx.save();
-        ctx.translate(cp.x, cp.y);
-        // Dark crushed epicenter
-        ctx.fillStyle = '#07090d';
-        ctx.beginPath();
-        ctx.ellipse(0, 0, reach * 0.34, reach * 0.12, 0, 0, Math.PI * 2);
-        ctx.fill();
-
-        // Radial jagged fissures with recessed shadow edge
-        for (let ray = 0; ray < 9; ray++) {
-          const ang = (ray / 9) * Math.PI * 2 + (cr.seed % 10) * 0.1;
-          const rLen = reach * (0.65 + ((ray * 17 + cr.seed) % 35) / 100);
-          ctx.strokeStyle = '#06080c';
-          ctx.lineWidth = Math.max(1.5, 3.2 * cp.scale * (1 - erodeProgress * 0.5));
-          ctx.beginPath();
-          ctx.moveTo(0, 0);
-          ctx.lineTo(Math.cos(ang + 0.09) * rLen * 0.5, Math.sin(ang + 0.09) * rLen * 0.17);
-          ctx.lineTo(Math.cos(ang) * rLen, Math.sin(ang) * rLen * 0.32);
-          ctx.stroke();
-        }
-        ctx.restore();
-      }
-
-      // === POM-STYLE RECESSED HEX-BOLTED STEEL CURB TRIM ALONG FRONT LIP ===
-      const cL = this.project(-650, -82, 0, cam);
-      const cR = this.project(650, -82, 0, cam);
-      ctx.fillStyle = '#222933';
-      ctx.fillRect(cL.x, cL.y, cR.x - cL.x, Math.max(8, 15 * cL.scale));
-      ctx.strokeStyle = '#3b4656';
-      ctx.lineWidth = 1.2;
-      ctx.beginPath();
-      ctx.moveTo(cL.x, cL.y);
-      ctx.lineTo(cR.x, cR.y);
-      ctx.stroke();
-      // Recessed countersunk hex bolts along steel trim sheet
-      for (let bx = -540; bx <= 540; bx += 55) {
-        const bp = this.project(bx, -86, 0, cam);
-        const br = Math.max(2, 3.8 * bp.scale);
-        ctx.fillStyle = '#0d1117';
-        ctx.beginPath();
-        ctx.arc(bp.x, bp.y + br * 1.1, br, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.strokeStyle = 'rgba(148, 163, 184, 0.35)';
-        ctx.lineWidth = 0.9;
-        ctx.beginPath();
-        ctx.arc(bp.x - 0.5, bp.y + br * 1.1 - 0.5, br * 0.65, 0, Math.PI * 2);
-        ctx.stroke();
-      }
-
-      ctx.restore();
-    }
-
-    // Sprouting Concrete-Fissure Weeds with Wind Sway & Radial Boot Bending!
-    _renderCrackWeeds(ctx, engine, cam) {
-      const vx = engine.viper.x;
-      const cx = engine.colossus.x;
-
-      for (let i = 0; i < this.crackWeeds.length; i++) {
-        const tuft = this.crackWeeds[i];
-        const base = this.project(tuft.x, tuft.yOff, 0, cam);
-        const wind = Math.sin(this.time * 2.6 + tuft.x * 0.04) * 3.5;
-
-        // Radial character boot bend when either fighter steps within 52 cm!
-        let bend = 0;
-        const dV = tuft.x - vx;
-        const dC = tuft.x - cx;
-        if (Math.abs(dV) < 50 && engine.viper.z < 20) {
-          bend += Math.sign(dV || 1) * (1 - Math.abs(dV) / 50) * 16;
-        }
-        if (Math.abs(dC) < 62) {
-          bend += Math.sign(dC || 1) * (1 - Math.abs(dC) / 62) * 20;
-        }
-
-        ctx.strokeStyle = '#475c3e';
-        ctx.lineWidth = Math.max(1.1, 1.8 * base.scale);
-        for (let b = 0; b < tuft.blades.length; b++) {
-          const bl = tuft.blades[b];
-          const sx = base.x + bl.dx * base.scale;
-          const bh = bl.h * base.scale;
-          const tipX = sx + (bl.lean * 12 + wind + bend) * base.scale;
-          const tipY = base.y - bh * Math.max(0.35, 1 - Math.abs(bend) * 0.03);
-          ctx.beginPath();
-          ctx.moveTo(sx, base.y);
-          ctx.quadraticCurveTo(sx + bend * 0.4 * base.scale, base.y - bh * 0.5, tipX, tipY);
-          ctx.stroke();
-        }
+      // Render Crisp Projected 2D Tactical Overlay (Double-Coded Telegraphs, Floating Damage, Hitboxes, Fringe!)
+      if (this.octx) {
+        this._renderOverlay2D(engine, isVoid, isRedline);
       }
     }
 
-    _renderAfterimages(ctx, engine, cam) {
-      for (let i = 0; i < engine.afterimages.length; i++) {
-        const g = engine.afterimages[i];
-        ctx.save();
-        ctx.globalAlpha = g.alpha;
-        const fakeViper = Object.assign({}, engine.viper, {
-          x: g.x,
-          z: g.z,
-          facing: g.facing,
-          state: g.state,
-          stateFrame: g.stateFrame,
-          hitshakeX: 0,
-          hitshakeZ: 0
-        });
-        this._drawViperFigure(ctx, fakeViper, engine, cam, false, g.confirmed ? '#38e8ff' : '#ff5a36');
-        ctx.restore();
-      }
-    }
-
-    // === ARTICULATED 2.5D FIGHTER: THE VIPER (Channel 1 Warm Crimson/Amber Rim Light) ===
-    _renderViper(ctx, engine, cam, isReflection) {
-      this._drawViperFigure(ctx, engine.viper, engine, cam, isReflection, null);
-    }
-
-    _drawViperFigure(ctx, v, engine, cam, isReflection, ghostTint) {
-      const f = v.facing;
-      const rootX = v.x + (isReflection ? 0 : v.hitshakeX);
-      const rootZ = v.z + (isReflection ? 0 : v.hitshakeZ);
-      const base = this.project(rootX, 0, 0, cam);
-      const sc = base.scale;
-
-      // Ground contact shadow
-      if (!isReflection && !ghostTint) {
-        ctx.fillStyle = 'rgba(0, 0, 0, 0.54)';
-        ctx.beginPath();
-        ctx.ellipse(base.x, base.y + 2, 34 * sc, 9 * sc, 0, 0, Math.PI * 2);
-        ctx.fill();
-      }
-
-      // Compute keyframed anatomical joints in local cm (x along facing, z upward)
+    // === DYNAMIC FULL-BODY 3D ANIMATION: THE VIPER ===
+    _animateViper3D(engine) {
+      const v = engine.viper;
+      const rig = this.viperRig;
       const t = this.time;
-      const breathe = Math.sin(t * 5.2) * 2.5;
-      let hip = { x: 0, z: 86 + breathe };
-      let chest = { x: 6, z: 132 + breathe };
-      let head = { x: 10, z: 158 + breathe };
-      let lFoot = { x: -24, z: 0 };
-      let rFoot = { x: 24, z: 0 };
-      let lHand = { x: 26, z: 122 + breathe };
-      let rHand = { x: 38, z: 134 + breathe };
-      let fistScale = 1.0;
+      const f = v.facing; // +1 right, -1 left
+
+      // Root world position (cm -> meters) + 3D Side-Step Weave on Duck Slip + crisp crane-hop height!
+      const slipZ = v.state === 'SLIP_DUCK' ? 0.36 : 0;
+      const targetX = (v.x + v.hitshakeX) / 100;
+      const targetY = (v.z * 0.50 + v.hitshakeZ) / 100;
+      rig.root.position.x = targetX;
+      rig.root.position.y = targetY;
+      rig.root.position.z = lerp(rig.root.position.z, slipZ, 0.35);
+
+      // Smooth 2.5D camera-facing turnaround (angled subtly toward viewer so 3D form always reads!)
+      const desiredRotY = f >= 0 ? -0.22 : Math.PI + 0.22;
+      rig.root.rotation.y = lerp(rig.root.rotation.y, desiredRotY, 0.34);
+
+      // Sweat specular sheen increases across Rounds 2 & 3
+      rig.skinMat.roughness = engine.round >= 3 ? 0.20 : engine.round === 2 ? 0.30 : 0.42;
+
+      // Dynamic fluttering twin headband ribbons driven by rooftop wind + movement momentum!
+      if (rig.bandTailA && rig.bandTailB) {
+        const velKick = Math.min(0.65, Math.abs(v.vx || 0) * 0.08 + (v.state === 'ATTACK' ? 0.45 : 0));
+        rig.bandTailA.rotation.z = -0.28 + Math.sin(t * 9.5) * 0.22 + velKick * 0.45;
+        rig.bandTailA.rotation.y = Math.cos(t * 6.2) * 0.24;
+        rig.bandTailB.rotation.z = -0.46 + Math.sin(t * 11.2 + 1.3) * 0.26 + velKick * 0.38;
+        rig.bandTailB.rotation.y = Math.sin(t * 7.1 + 0.8) * 0.28;
+      }
+
+      // Default coiled dynamic martial-arts stance (rhythmic weight shift + active guard bob)
+      const idleBob = Math.sin(t * 6.0);
+      let py = 0.89 + idleBob * 0.032;
+      let tPitch = 0.16 + idleBob * 0.03;
+      let tYaw = Math.sin(t * 3.0) * 0.14;
+      let tRoll = 0;
+      let lShZ = 0.72 + idleBob * 0.08, lElZ = 1.65;
+      let rShZ = 0.96 - idleBob * 0.08, rElZ = 1.55;
+      let lHipZ = -0.24 - idleBob * 0.05, lKneeZ = -0.28;
+      let rHipZ = 0.30 + idleBob * 0.05, rKneeZ = -0.36;
+      let slashAlpha = 0;
+      let slashCol = 0xff5a36;
 
       if (v.state === 'WALK') {
-        const stride = Math.sin(v.stateFrame * 0.32);
-        lFoot = { x: -16 + stride * 24, z: Math.max(0, -stride * 12) };
-        rFoot = { x: 16 - stride * 24, z: Math.max(0, stride * 12) };
-        hip.z = 84 + Math.abs(stride) * 4;
-        chest.x = 12;
+        const s = Math.sin(v.stateFrame * 0.34);
+        py = 0.88 + Math.abs(s) * 0.04;
+        tPitch = 0.22;
+        tYaw = s * 0.22;
+        lHipZ = s * 0.55;
+        rHipZ = -s * 0.55;
+        lKneeZ = -Math.max(0.1, -s * 0.65);
+        rKneeZ = -Math.max(0.1, s * 0.65);
+        lShZ = 0.75 - s * 0.3;
+        rShZ = 0.90 + s * 0.3;
       } else if (v.state === 'GUARD') {
-        hip = { x: -6, z: 80 };
-        chest = { x: 2, z: 124 };
-        head = { x: 4, z: 148 };
-        lHand = { x: 24, z: 136 };
-        rHand = { x: 28, z: 120 };
+        py = 0.82;
+        tPitch = 0.26;
+        lShZ = 1.45; lElZ = 1.85;
+        rShZ = 1.55; rElZ = 1.85;
       } else if (v.state === 'SLIP_DUCK') {
-        // Sifu deep side-weave ducking cleanly under High/Mid swings!
-        hip = { x: -14, z: 54 };
-        chest = { x: 16, z: 76 };
-        head = { x: 26, z: 88 };
-        lFoot = { x: -34, z: 0 };
-        rFoot = { x: 30, z: 0 };
-        lHand = { x: -10, z: 74 };
-        rHand = { x: 36, z: 68 };
+        // Dynamic 3D diagonal duck-weave slipping beneath high/mid swings!
+        py = 0.56;
+        tPitch = 0.78;
+        tYaw = -0.45;
+        tRoll = 0.35;
+        lHipZ = -0.55; lKneeZ = -0.85;
+        rHipZ = 0.62; rKneeZ = -0.82;
+        lShZ = 0.35; rShZ = 1.15;
       } else if (v.state === 'SLIP_HOP') {
-        // Crisp elevated crane-hop clearing Low sweeps!
-        hip = { x: 4, z: 82 };
-        chest = { x: 12, z: 126 };
-        head = { x: 16, z: 152 };
-        lFoot = { x: -14, z: 22 };
-        rFoot = { x: 22, z: 34 };
-        lHand = { x: -16, z: 118 };
-        rHand = { x: 34, z: 138 };
+        // Tucked aerial crane-hop clear above low sweeps!
+        py = 0.96;
+        tPitch = 0.24;
+        lHipZ = 0.92; lKneeZ = -1.45;
+        rHipZ = 1.12; rKneeZ = -1.55;
+        lShZ = -0.45; rShZ = 1.35;
       } else if (v.state === 'ATTACK' && v.moveId) {
         const m = this.C.VIPER_MOVES[v.moveId];
-        const inAct = v.stateFrame >= m.startup && v.stateFrame < m.startup + m.active + 3;
-        const p = Math.min(1, v.stateFrame / Math.max(1, m.startup));
+        const inAct = v.stateFrame >= m.startup && v.stateFrame < m.startup + m.active + 4;
         if (v.moveId === 'JAB') {
-          chest = { x: inAct ? 22 : 4, z: 130 };
-          head = { x: inAct ? 24 : 8, z: 154 };
-          rHand = { x: inAct ? 104 : 18 + p * 25, z: 134 };
-          lHand = { x: 10, z: 122 };
-          fistScale = inAct ? 1.55 : 1.05; // Capcom silhouette exaggeration!
+          tPitch = inAct ? 0.28 : 0.14;
+          tYaw = inAct ? 0.62 : -0.25;
+          rShZ = inAct ? 1.62 : 0.55;
+          rElZ = inAct ? 0.08 : 1.75;
+          lShZ = 0.55; lElZ = 1.75;
+          slashAlpha = inAct ? 0.75 : 0;
         } else if (v.moveId === 'HOOK') {
-          hip = { x: inAct ? 14 : -4, z: 84 };
-          chest = { x: inAct ? 28 : -2, z: 128 };
-          head = { x: inAct ? 26 : 4, z: 152 };
-          rHand = { x: inAct ? 116 : -20, z: 126 };
-          lHand = { x: -14, z: 116 };
-          fistScale = inAct ? 1.75 : 1.1;
+          tPitch = 0.25;
+          tYaw = inAct ? -0.88 : 0.65;
+          lShZ = inAct ? 1.58 : -0.35;
+          lElZ = inAct ? 0.55 : 1.45;
+          rShZ = 0.45;
+          slashAlpha = inAct ? 0.85 : 0;
+          slashCol = 0xffaa4c;
         } else if (v.moveId === 'SWEEP') {
-          hip = { x: 8, z: 42 };
-          chest = { x: -6, z: 74 };
-          head = { x: -8, z: 98 };
-          lFoot = { x: -20, z: 0 };
-          rFoot = { x: inAct ? 124 : 10, z: inAct ? 16 : 6 };
-          lHand = { x: -24, z: 34 };
-          rHand = { x: 22, z: 66 };
+          py = 0.54;
+          tPitch = -0.38;
+          tYaw = inAct ? 1.1 : -0.5;
+          rHipZ = inAct ? 1.48 : 0.2;
+          rKneeZ = inAct ? -0.05 : -0.7;
+          lHipZ = -0.45; lKneeZ = -1.1;
+          slashAlpha = inAct ? 0.8 : 0;
+          slashCol = 0x38e8ff;
         } else if (v.moveId === 'HEAVY') {
-          hip = { x: inAct ? 20 : -12, z: 82 };
-          chest = { x: inAct ? 36 : -10, z: 126 };
-          head = { x: inAct ? 34 : -4, z: 150 };
-          rHand = { x: inAct ? 128 : -28, z: 132 };
-          lHand = { x: inAct ? 58 : -16, z: 112 };
-          fistScale = inAct ? 1.9 : 1.15;
+          py = 0.82;
+          tPitch = inAct ? 0.48 : -0.18;
+          tYaw = inAct ? 0.95 : -0.75;
+          rShZ = inAct ? 1.85 : -0.45;
+          rElZ = inAct ? 0.05 : 1.55;
+          lHipZ = -0.45; rHipZ = 0.55;
+          slashAlpha = inAct ? 0.92 : 0;
+          slashCol = 0xff7b54;
         } else if (v.moveId === 'EX') {
-          hip = { x: inAct ? 28 : -16, z: 84 };
-          chest = { x: inAct ? 46 : -14, z: 128 };
-          head = { x: inAct ? 44 : -6, z: 152 };
-          rHand = { x: inAct ? 148 : -24, z: 136 };
-          lHand = { x: inAct ? 132 : -18, z: 114 };
-          fistScale = inAct ? 2.15 : 1.2;
+          py = 0.84;
+          tPitch = inAct ? 0.54 : -0.25;
+          tYaw = inAct ? 0.35 : -0.85;
+          rShZ = inAct ? 1.78 : -0.55; rElZ = inAct ? 0.05 : 1.65;
+          lShZ = inAct ? 1.68 : -0.45; lElZ = inAct ? 0.05 : 1.65;
+          slashAlpha = inAct ? 1.0 : 0.35;
+          slashCol = 0xff3cac;
         }
       } else if (v.state === 'HITSTUN' || v.state === 'GUARD_CRACK') {
-        hip = { x: -14, z: 80 };
-        chest = { x: -28, z: 124 };
-        head = { x: -34, z: 150 };
-        lHand = { x: -6, z: 144 };
-        rHand = { x: 18, z: 108 };
+        py = 0.86;
+        tPitch = -0.48;
+        tYaw = -0.35;
+        lShZ = 1.65; rShZ = 1.45; lElZ = 0.5; rElZ = 0.4;
       } else if (v.state === 'KO') {
-        hip = { x: -32, z: 16 };
-        chest = { x: -66, z: 14 };
-        head = { x: -88, z: 16 };
-        lFoot = { x: 12, z: 6 };
-        rFoot = { x: 28, z: 10 };
-        lHand = { x: -45, z: 8 };
-        rHand = { x: -75, z: 6 };
+        py = 0.22;
+        tPitch = -1.48;
+        lHipZ = -0.2; rHipZ = 0.1; lKneeZ = -0.2; rKneeZ = -0.3;
+        lShZ = 2.4; rShZ = 2.1; lElZ = 0.2; rElZ = 0.2;
       }
 
-      // Project helper (supports flipped Y mirror reflections on wet puddles!)
-      const toPt = (j) => {
-        const wz = isReflection ? -(rootZ + j.z) * 0.72 : rootZ + j.z;
-        return this.project(rootX + j.x * f, 0, wz, cam);
-      };
+      const snap = v.state === 'ATTACK' ? 0.55 : 0.30;
+      rig.pelvis.position.y = lerp(rig.pelvis.position.y, py, snap);
+      rig.torso.rotation.z = lerp(rig.torso.rotation.z, -tPitch, snap);
+      rig.torso.rotation.y = lerp(rig.torso.rotation.y, tYaw, snap);
+      rig.torso.rotation.x = lerp(rig.torso.rotation.x, tRoll, snap);
 
-      const pHip = toPt(hip);
-      const pChest = toPt(chest);
-      const pHead = toPt(head);
-      const pLF = toPt(lFoot);
-      const pRF = toPt(rFoot);
-      const pLH = toPt(lHand);
-      const pRH = toPt(rHand);
-      const pLK = toPt({ x: (hip.x + lFoot.x) * 0.5 + 8, z: (hip.z + lFoot.z) * 0.5 + 4 });
-      const pRK = toPt({ x: (hip.x + rFoot.x) * 0.5 + 10, z: (hip.z + rFoot.z) * 0.5 + 4 });
-      const pLE = toPt({ x: (chest.x + lHand.x) * 0.5 - 8, z: (chest.z + lHand.z) * 0.5 - 10 });
-      const pRE = toPt({ x: (chest.x + rHand.x) * 0.5 - 6, z: (chest.z + rHand.z) * 0.5 - 10 });
+      rig.armL.sh.rotation.z = lerp(rig.armL.sh.rotation.z, lShZ, snap);
+      rig.armL.elbow.rotation.z = lerp(rig.armL.elbow.rotation.z, lElZ, snap);
+      rig.armR.sh.rotation.z = lerp(rig.armR.sh.rotation.z, rShZ, snap);
+      rig.armR.elbow.rotation.z = lerp(rig.armR.elbow.rotation.z, rElZ, snap);
 
-      const bodyDark = ghostTint || '#141922';
-      const clothTone = ghostTint || '#1f2836';
-      const rimColor = ghostTint || (engine.round >= 3 ? '#ff7a45' : '#ff6b4a'); // Channel 1 Warm Crimson/Amber Rim!
-      const wrapColor = ghostTint || '#f1f5f9';
+      rig.legL.hip.rotation.z = lerp(rig.legL.hip.rotation.z, lHipZ, snap);
+      rig.legL.knee.rotation.z = lerp(rig.legL.knee.rotation.z, lKneeZ, snap);
+      rig.legR.hip.rotation.z = lerp(rig.legR.hip.rotation.z, rHipZ, snap);
+      rig.legR.knee.rotation.z = lerp(rig.legR.knee.rotation.z, rKneeZ, snap);
 
-      ctx.save();
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
+      // Guard Energy Shield Dome
+      const shieldAlpha = v.state === 'GUARD' ? 0.55 : 0;
+      rig.guardShield.material.opacity = lerp(rig.guardShield.material.opacity, shieldAlpha, 0.35);
+      rig.guardShield.visible = rig.guardShield.material.opacity > 0.02;
+      const gStress = v.guardEnabled ? 1 - v.guard / Math.max(1, v.maxGuard) : 0;
+      rig.guardShield.material.color.setHex(gStress > 0.65 ? 0xf59e0b : 0x7dd3fc);
 
-      // Flowing 7-segment Verlet Crimson Waist Sash (behind body)
-      if (!ghostTint && v.sashNodes && v.sashNodes.length > 1) {
-        ctx.beginPath();
-        for (let i = 0; i < v.sashNodes.length; i++) {
-          const sn = v.sashNodes[i];
-          const wz = isReflection ? -sn.z * 0.72 : sn.z;
-          const sp = this.project(sn.x, 0, wz, cam);
-          if (i === 0) ctx.moveTo(sp.x, sp.y);
-          else ctx.lineTo(sp.x, sp.y);
+      // 3D Swept Energy Strike Arc
+      rig.slashArc.material.opacity = lerp(rig.slashArc.material.opacity, slashAlpha, 0.45);
+      rig.slashArc.material.color.setHex(slashCol);
+      rig.slashArc.visible = rig.slashArc.material.opacity > 0.03;
+      rig.slashArc.rotation.z = (v.stateFrame * 0.25) % (Math.PI * 2);
+
+      // Update 6-segment 3D Verlet Waist Sash directly from engine physics nodes!
+      if (v.sashNodes && v.sashNodes.length >= 6) {
+        for (let i = 0; i < 6; i++) {
+          const a = v.sashNodes[i];
+          const b = v.sashNodes[i + 1];
+          const seg = rig.sashSegs[i];
+          seg.position.set(
+            ((a.x + b.x) * 0.5) / 100,
+            ((a.z + b.z) * 0.5) / 100,
+            rig.root.position.z - 0.14
+          );
+          seg.rotation.z = Math.atan2(b.z - a.z, b.x - a.x);
         }
-        ctx.strokeStyle = '#dc2626';
-        ctx.lineWidth = Math.max(3, 8 * sc);
-        ctx.stroke();
-        ctx.strokeStyle = '#ff926b';
-        ctx.lineWidth = Math.max(1, 2 * sc);
-        ctx.stroke();
       }
-
-      // Rear Leg & Rear Arm
-      this._drawLimb(ctx, pHip, pLK, pLF, 12 * sc, 9 * sc, bodyDark, rimColor, false);
-      this._drawLimb(ctx, pChest, pLE, pLH, 9.5 * sc, 8.5 * sc, bodyDark, rimColor, false);
-
-      // Front Leg (athletic dark trouser + boot)
-      this._drawLimb(ctx, pHip, pRK, pRF, 13 * sc, 9.5 * sc, clothTone, rimColor, true);
-
-      // Sculpted Coiled Torso Vest
-      ctx.fillStyle = clothTone;
-      ctx.strokeStyle = rimColor;
-      ctx.lineWidth = Math.max(1.5, 2.4 * sc);
-      ctx.beginPath();
-      ctx.moveTo(pHip.x - 10 * sc * f, pHip.y);
-      ctx.lineTo(pHip.x + 12 * sc * f, pHip.y);
-      ctx.lineTo(pChest.x + 16 * sc * f, pChest.y);
-      ctx.lineTo(pChest.x - 14 * sc * f, pChest.y);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-
-      // Crimson waist sash belt wrap
-      if (!ghostTint) {
-        ctx.strokeStyle = '#dc2626';
-        ctx.lineWidth = Math.max(3, 6.5 * sc);
-        ctx.beginPath();
-        ctx.moveTo(pHip.x - 11 * sc, pHip.y - 2 * sc);
-        ctx.lineTo(pHip.x + 11 * sc, pHip.y - 2 * sc);
-        ctx.stroke();
-      }
-
-      // Head + Angular Martial Hair / Collar Silhouette + Rim Highlight
-      ctx.fillStyle = ghostTint || '#242c38';
-      ctx.beginPath();
-      ctx.arc(pHead.x, pHead.y, 12.5 * sc, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = rimColor;
-      ctx.lineWidth = Math.max(1.5, 2.5 * sc);
-      ctx.beginPath();
-      ctx.arc(pHead.x, pHead.y, 12.5 * sc, f > 0 ? -Math.PI * 0.75 : -Math.PI * 0.25, f > 0 ? Math.PI * 0.25 : Math.PI * 1.25);
-      ctx.stroke();
-
-      // Crimson headband / visor accent
-      if (!ghostTint) {
-        ctx.strokeStyle = '#ef4444';
-        ctx.lineWidth = Math.max(2, 3.6 * sc);
-        ctx.beginPath();
-        ctx.moveTo(pHead.x - 10 * sc * f, pHead.y - 3 * sc);
-        ctx.lineTo(pHead.x + 11 * sc * f, pHead.y - 3 * sc);
-        ctx.stroke();
-      }
-
-      // Front Attacking Arm + High-Contrast Wrapped Fists (Capcom Silhouette Exaggeration!)
-      this._drawLimb(ctx, pChest, pRE, pRH, 10 * sc, 10.5 * sc * Math.min(1.4, fistScale), clothTone, rimColor, true);
-
-      // High-contrast taped boxing wraps on both hands!
-      [pLH, pRH].forEach((handPt, idx) => {
-        const r = (idx === 1 ? 8.5 * fistScale : 7.0) * sc;
-        ctx.fillStyle = wrapColor;
-        ctx.beginPath();
-        ctx.arc(handPt.x, handPt.y, r, 0, Math.PI * 2);
-        ctx.fill();
-        if (!ghostTint) {
-          ctx.strokeStyle = v.moveId === 'EX' ? '#ff3cac' : '#ff6b4a';
-          ctx.lineWidth = Math.max(1.4, 2.2 * sc);
-          ctx.stroke();
-        }
-      });
-
-      // Active Guard Shield Arc
-      if (!isReflection && !ghostTint && v.state === 'GUARD') {
-        const stress = 1 - v.guard / Math.max(1, v.maxGuard);
-        ctx.strokeStyle = stress > 0.65 ? 'rgba(251, 191, 36, 0.85)' : 'rgba(147, 197, 253, 0.72)';
-        ctx.lineWidth = Math.max(2.5, 4.5 * sc);
-        ctx.beginPath();
-        ctx.arc(pChest.x + 14 * sc * f, pChest.y, 44 * sc, f > 0 ? -0.95 : Math.PI - 0.95, f > 0 ? 0.95 : Math.PI + 0.95);
-        ctx.stroke();
-      }
-
-      // Dynamic Sweat Specular Sheen (intensifies in Round 2–3!)
-      if (!isReflection && !ghostTint && engine.round >= 2) {
-        ctx.fillStyle = `rgba(255, 224, 180, ${engine.round === 3 ? 0.42 : 0.24})`;
-        ctx.beginPath();
-        ctx.arc(pChest.x + 8 * sc * f, pChest.y - 4 * sc, 3.2 * sc, 0, Math.PI * 2);
-        ctx.fill();
-      }
-
-      ctx.restore();
     }
 
-    // === ARTICULATED 2.5D FIGHTER: THE COLOSSUS (Channel 2 Crisp Steel-Blue Rim Light) ===
-    _renderColossus(ctx, engine, cam, isReflection) {
+    // === DYNAMIC FULL-BODY 3D ANIMATION: THE COLOSSUS ===
+    _animateColossus3D(engine) {
       const c = engine.colossus;
-      const f = c.facing;
-      const rootX = c.x + (isReflection ? 0 : c.hitshakeX);
-      const rootZ = c.z + (isReflection ? 0 : c.hitshakeZ);
-      const base = this.project(rootX, 0, 0, cam);
-      const sc = base.scale;
-
-      // Ground heavy contact shadow
-      if (!isReflection) {
-        ctx.fillStyle = 'rgba(0, 0, 0, 0.65)';
-        ctx.beginPath();
-        ctx.ellipse(base.x, base.y + 3, 56 * sc, 13 * sc, 0, 0, Math.PI * 2);
-        ctx.fill();
-      }
-
+      const rig = this.colossusRig;
       const t = this.time;
-      const breathe = Math.sin(t * 2.8) * 3.0;
-      let hip = { x: 0, z: 106 + breathe };
-      let chest = { x: 8, z: 174 + breathe };
-      let head = { x: 14, z: 212 + breathe };
-      let lFoot = { x: -34, z: 0 };
-      let rFoot = { x: 34, z: 0 };
-      let lHand = { x: 30, z: 145 + breathe };
-      let rHand = { x: 48, z: 158 + breathe };
-      let gauntletScale = 1.0;
-      let overdriveGlow = 0;
+      const f = c.facing;
+
+      rig.root.position.set((c.x + c.hitshakeX) / 100, (c.z + c.hitshakeZ) / 100, 0);
+      const desiredRotY = f >= 0 ? -0.20 : Math.PI + 0.20;
+      rig.root.rotation.y = lerp(rig.root.rotation.y, desiredRotY, 0.25);
+
+      let py = 1.06 + Math.sin(t * 2.8) * 0.025;
+      let tPitch = 0.08;
+      let tYaw = Math.sin(t * 1.4) * 0.08;
+      let tRoll = 0;
+      let lShZ = 0.52, lElZ = 1.25;
+      let rShZ = 0.72, rElZ = 1.18;
+      let lHipZ = -0.18, lKneeZ = -0.18;
+      let rHipZ = 0.22, rKneeZ = -0.22;
+      let overdriveHot = false;
 
       if (c.state === 'WALK') {
-        const stride = Math.sin(c.stateFrame * 0.19);
-        lFoot = { x: -24 + stride * 26, z: Math.max(0, -stride * 10) };
-        rFoot = { x: 24 - stride * 26, z: Math.max(0, stride * 10) };
-        chest.z = 172 + Math.abs(stride) * 5;
+        const s = Math.sin(c.stateFrame * 0.20);
+        py = 1.04 + Math.abs(s) * 0.04;
+        tPitch = 0.14;
+        tYaw = s * 0.16;
+        lHipZ = s * 0.42; rHipZ = -s * 0.42;
+        lKneeZ = -Math.max(0.08, -s * 0.5);
+        rKneeZ = -Math.max(0.08, s * 0.5);
+      } else if (c.state === 'GUARD') {
+        // Iron Guard fortress stance: both colossal gauntlets braced across chest!
+        py = 0.98;
+        tPitch = 0.18;
+        lShZ = 1.28; lElZ = 1.62;
+        rShZ = 1.35; rElZ = 1.65;
       } else if (c.state === 'OFF_BALANCE') {
-        // Visibly lunges off-axis, arms flung wide open, huge punish window!
-        const wobble = Math.sin(c.stateFrame * 0.35) * 6;
-        hip = { x: 18, z: 96 };
-        chest = { x: 46 + wobble, z: 148 };
-        head = { x: 58 + wobble, z: 178 };
-        lFoot = { x: -38, z: 0 };
-        rFoot = { x: 42, z: 0 };
-        lHand = { x: -22, z: 168 };
-        rHand = { x: 86, z: 102 };
+        // Stumbles off-axis in 3D, arms thrown wide open!
+        const wob = Math.sin(c.stateFrame * 0.35) * 0.16;
+        py = 0.94;
+        tPitch = 0.52 + wob;
+        tYaw = 0.65;
+        tRoll = -0.28;
+        lShZ = -0.65; lElZ = 0.35;
+        rShZ = 2.15; rElZ = 0.25;
       } else if (c.state === 'HITSTUN') {
-        hip = { x: -12, z: 104 };
-        chest = { x: -26, z: 170 };
-        head = { x: -30, z: 208 };
-        lHand = { x: 10, z: 184 };
-        rHand = { x: 22, z: 146 };
+        py = 1.02;
+        tPitch = -0.32;
+        tYaw = -0.28;
+        lShZ = 1.1; rShZ = 1.3;
       } else if (c.state === 'KO') {
-        hip = { x: -42, z: 24 };
-        chest = { x: -94, z: 22 };
-        head = { x: -128, z: 24 };
-        lFoot = { x: 18, z: 10 };
-        rFoot = { x: 36, z: 12 };
-        lHand = { x: -75, z: 16 };
-        rHand = { x: -115, z: 14 };
+        py = 0.28;
+        tPitch = -1.50;
+        lShZ = 2.4; rShZ = 2.2; lElZ = 0.15; rElZ = 0.15;
       } else if (c.state === 'ATTACK' && c.moveId) {
         const m = this.C.COLOSSUS_MOVES[c.moveId];
         const windP = Math.min(1, c.stateFrame / Math.max(1, m.startup));
@@ -1046,344 +1605,383 @@
         const inRec = c.stateFrame >= m.startup + m.active + 5;
 
         if (c.moveId === 'BACKHAND') {
-          // Wide horizontal torso coil -> sweeping mid backhand
           if (!inAct && !inRec) {
-            chest = { x: -18 * windP, z: 170 };
-            rHand = { x: -46 * windP, z: 142 };
-            lHand = { x: 24, z: 152 };
+            tYaw = -1.1 * windP;
+            rShZ = 1.25; rElZ = 1.4;
           } else if (inAct) {
-            chest = { x: 32, z: 166 };
-            rHand = { x: 176, z: 132 };
-            lHand = { x: -24, z: 144 };
-            gauntletScale = 1.45;
+            tPitch = 0.28; tYaw = 1.15;
+            rShZ = 1.68; rElZ = 0.08;
+            lShZ = -0.4;
           } else {
-            chest = { x: 22, z: 166 };
-            rHand = { x: 125, z: 126 };
+            tYaw = 0.6; rShZ = 1.1; rElZ = 0.4;
           }
         } else if (c.moveId === 'HAYMAKER') {
-          // Colossal HIGH overhead shoulder windup -> roaring high hook
           if (!inAct && !inRec) {
-            hip = { x: -14 * windP, z: 104 };
-            chest = { x: -26 * windP, z: 178 + windP * 10 };
-            rHand = { x: -62 * windP, z: 196 + windP * 32 };
-            lHand = { x: 42, z: 168 };
-            gauntletScale = 1.15 + windP * 0.2;
+            tPitch = -0.22 * windP;
+            tYaw = -1.15 * windP;
+            rShZ = 2.55 * windP + 0.5;
+            rElZ = 0.95;
           } else if (inAct) {
-            chest = { x: 42, z: 168 };
-            head = { x: 46, z: 204 };
-            rHand = { x: 192, z: 166 };
-            lHand = { x: -28, z: 148 };
-            gauntletScale = 1.65;
+            tPitch = 0.38; tYaw = 1.12;
+            rShZ = 1.62; rElZ = 0.12;
+            lShZ = -0.55;
           } else {
-            chest = { x: 30, z: 162 };
-            rHand = { x: 140, z: 148 };
+            tPitch = 0.22; tYaw = 0.55; rShZ = 1.05;
           }
         } else if (c.moveId === 'SWEEP') {
-          // Drops deep into wide low sweep scraping concrete!
           if (!inAct && !inRec) {
-            hip = { x: -12, z: 74 };
-            chest = { x: -8, z: 126 };
-            head = { x: 4, z: 162 };
-            rHand = { x: -58 * windP, z: 32 };
-            lHand = { x: 26, z: 98 };
+            py = 0.74;
+            tPitch = 0.45;
+            tYaw = -1.05 * windP;
+            lHipZ = -0.52; lKneeZ = -0.75;
+            rHipZ = 0.55; rKneeZ = -0.75;
+            rShZ = -0.45; rElZ = 0.35;
           } else if (inAct) {
-            hip = { x: 18, z: 70 };
-            chest = { x: 38, z: 118 };
-            head = { x: 44, z: 152 };
-            rHand = { x: 196, z: 28 };
-            lHand = { x: -24, z: 110 };
-            gauntletScale = 1.55;
+            py = 0.72;
+            tPitch = 0.62; tYaw = 1.15;
+            rShZ = 1.15; rElZ = 0.05;
+            lHipZ = -0.55; lKneeZ = -0.75;
+            rHipZ = 0.58; rKneeZ = -0.75;
           } else {
-            hip = { x: 12, z: 80 };
-            chest = { x: 24, z: 132 };
-            rHand = { x: 138, z: 38 };
+            py = 0.84; tPitch = 0.35; rShZ = 0.7;
           }
         } else if (c.moveId === 'OVERDRIVE') {
-          // Double-fisted skyward raise with blazing magma-magenta reactor vents -> concrete slam!
-          overdriveGlow = !inRec ? 0.5 + windP * 0.5 : 0.2;
+          overdriveHot = !inRec;
           if (!inAct && !inRec) {
-            hip = { x: -10, z: 110 };
-            chest = { x: -14 * windP, z: 186 + windP * 14 };
-            head = { x: -6 * windP, z: 222 + windP * 10 };
-            lHand = { x: -18 * windP, z: 245 + windP * 44 };
-            rHand = { x: 18 * windP, z: 252 + windP * 46 };
-            gauntletScale = 1.35 + windP * 0.35;
+            py = 1.12 + windP * 0.14;
+            tPitch = -0.35 * windP;
+            lShZ = 2.85 * windP + 0.35; lElZ = 0.45;
+            rShZ = 2.85 * windP + 0.35; rElZ = 0.45;
           } else if (inAct) {
-            hip = { x: 28, z: 72 };
-            chest = { x: 56, z: 112 };
-            head = { x: 64, z: 144 };
-            lHand = { x: 168, z: 18 };
-            rHand = { x: 188, z: 14 };
-            gauntletScale = 1.75;
+            py = 0.72;
+            tPitch = 0.95;
+            lShZ = 1.35; lElZ = 0.1;
+            rShZ = 1.35; rElZ = 0.1;
+            lHipZ = -0.5; lKneeZ = -0.8;
+            rHipZ = 0.55; rKneeZ = -0.8;
           } else {
-            hip = { x: 22, z: 78 };
-            chest = { x: 46, z: 120 };
-            lHand = { x: 148, z: 22 };
-            rHand = { x: 162, z: 20 };
+            py = 0.80; tPitch = 0.75;
+            lShZ = 1.05; rShZ = 1.05;
           }
         } else if (c.moveId === 'FEINT_LOW') {
-          // 16f FAKE HIGH Haymaker pose -> SNAPS down into 24f LOW Sweep on Frame 16!
           if (c.stateFrame < m.feintSwitchFrame) {
             const fp = c.stateFrame / m.feintSwitchFrame;
-            chest = { x: -24 * fp, z: 182 + fp * 10 };
-            rHand = { x: -56 * fp, z: 205 + fp * 25 };
-            lHand = { x: 40, z: 170 };
+            tPitch = -0.22 * fp; tYaw = -1.1 * fp;
+            rShZ = 2.5 * fp + 0.5; rElZ = 0.95;
           } else if (!inAct && !inRec) {
             const lp = (c.stateFrame - m.feintSwitchFrame) / (m.startup - m.feintSwitchFrame);
-            hip = { x: -10, z: 72 };
-            chest = { x: -6, z: 122 };
-            head = { x: 6, z: 158 };
-            rHand = { x: -56 * lp, z: 28 };
-            lHand = { x: 22, z: 96 };
+            py = 0.74; tPitch = 0.48; tYaw = -1.0 * lp;
+            lHipZ = -0.52; lKneeZ = -0.75; rHipZ = 0.55; rKneeZ = -0.75;
+            rShZ = -0.45; rElZ = 0.35;
           } else if (inAct) {
-            hip = { x: 18, z: 68 };
-            chest = { x: 40, z: 116 };
-            rHand = { x: 198, z: 26 };
-            lHand = { x: -26, z: 108 };
-            gauntletScale = 1.55;
+            py = 0.72; tPitch = 0.62; tYaw = 1.15;
+            rShZ = 1.15; rElZ = 0.05;
+            lHipZ = -0.55; lKneeZ = -0.75; rHipZ = 0.58; rKneeZ = -0.75;
           } else {
-            hip = { x: 12, z: 80 };
-            chest = { x: 24, z: 132 };
-            rHand = { x: 138, z: 38 };
+            py = 0.84; tPitch = 0.35; rShZ = 0.7;
           }
         }
       }
 
-      const toPt = (j) => {
-        const wz = isReflection ? -(rootZ + j.z) * 0.72 : rootZ + j.z;
-        return this.project(rootX + j.x * f, 0, wz, cam);
-      };
+      const snap = c.state === 'ATTACK' ? 0.38 : 0.22;
+      rig.pelvis.position.y = lerp(rig.pelvis.position.y, py, snap);
+      rig.torso.rotation.z = lerp(rig.torso.rotation.z, -tPitch, snap);
+      rig.torso.rotation.y = lerp(rig.torso.rotation.y, tYaw, snap);
+      rig.torso.rotation.x = lerp(rig.torso.rotation.x, tRoll, snap);
 
-      const pHip = toPt(hip);
-      const pChest = toPt(chest);
-      const pHead = toPt(head);
-      const pLF = toPt(lFoot);
-      const pRF = toPt(rFoot);
-      const pLH = toPt(lHand);
-      const pRH = toPt(rHand);
-      const pLK = toPt({ x: (hip.x + lFoot.x) * 0.5 + 10, z: (hip.z + lFoot.z) * 0.5 + 4 });
-      const pRK = toPt({ x: (hip.x + rFoot.x) * 0.5 + 12, z: (hip.z + rFoot.z) * 0.5 + 4 });
-      const pLE = toPt({ x: (chest.x + lHand.x) * 0.5 - 12, z: (chest.z + lHand.z) * 0.5 - 10 });
-      const pRE = toPt({ x: (chest.x + rHand.x) * 0.5 - 10, z: (chest.z + rHand.z) * 0.5 - 12 });
+      rig.armL.sh.rotation.z = lerp(rig.armL.sh.rotation.z, lShZ, snap);
+      rig.armL.elbow.rotation.z = lerp(rig.armL.elbow.rotation.z, lElZ, snap);
+      rig.armR.sh.rotation.z = lerp(rig.armR.sh.rotation.z, rShZ, snap);
+      rig.armR.elbow.rotation.z = lerp(rig.armR.elbow.rotation.z, rElZ, snap);
 
-      const armorDark = '#151b24';
-      const armorMid = '#222c3a';
-      const rimColor = c.armorFlashFrames > 0 ? '#ffffff' : '#74c0fc'; // Channel 2 Cool Steel-Blue Rim!
+      rig.legL.hip.rotation.z = lerp(rig.legL.hip.rotation.z, lHipZ, snap);
+      rig.legL.knee.rotation.z = lerp(rig.legL.knee.rotation.z, lKneeZ, snap);
+      rig.legR.hip.rotation.z = lerp(rig.legR.hip.rotation.z, rHipZ, snap);
+      rig.legR.knee.rotation.z = lerp(rig.legR.knee.rotation.z, rKneeZ, snap);
 
-      ctx.save();
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
-
-      // Rear Leg & Rear Arm
-      this._drawLimb(ctx, pHip, pLK, pLF, 22 * sc, 18 * sc, armorDark, rimColor, false);
-      this._drawLimb(ctx, pChest, pLE, pLH, 18 * sc, 21 * sc, armorDark, rimColor, false);
-
-      // Front Leg & Heavy Armored Boot
-      this._drawLimb(ctx, pHip, pRK, pRF, 24 * sc, 20 * sc, armorMid, rimColor, true);
-
-      // Massive Top-Heavy Trapezoidal Armored Cuirass (1.57x EHP dominance reads instantly!)
-      ctx.fillStyle = armorMid;
-      ctx.strokeStyle = rimColor;
-      ctx.lineWidth = Math.max(1.8, 3.0 * sc);
-      ctx.beginPath();
-      ctx.moveTo(pHip.x - 24 * sc * f, pHip.y);
-      ctx.lineTo(pHip.x + 24 * sc * f, pHip.y);
-      ctx.lineTo(pChest.x + 38 * sc * f, pChest.y - 6 * sc);
-      ctx.lineTo(pChest.x - 36 * sc * f, pChest.y - 6 * sc);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-
-      // Chest reactor / armor seam lines
-      ctx.strokeStyle = overdriveGlow > 0 ? `rgba(255, 60, 172, ${0.7 + overdriveGlow * 0.3})` : 'rgba(116, 192, 252, 0.35)';
-      ctx.lineWidth = Math.max(1.5, 2.8 * sc);
-      ctx.beginPath();
-      ctx.moveTo(pChest.x - 16 * sc, pChest.y + 8 * sc);
-      ctx.lineTo(pChest.x + 16 * sc, pChest.y + 8 * sc);
-      ctx.moveTo(pChest.x, pChest.y + 8 * sc);
-      ctx.lineTo(pHip.x, pHip.y - 8 * sc);
-      ctx.stroke();
-
-      // Oversized Riveted Shoulder Pauldron
-      ctx.fillStyle = '#2a3647';
-      ctx.strokeStyle = rimColor;
-      ctx.lineWidth = Math.max(1.6, 2.6 * sc);
-      ctx.beginPath();
-      ctx.ellipse(pChest.x - 12 * sc * f, pChest.y - 8 * sc, 24 * sc, 16 * sc, -0.2 * f, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-
-      // Armored Juggernaut Helmet Head
-      ctx.fillStyle = '#1b2430';
-      ctx.beginPath();
-      ctx.arc(pHead.x, pHead.y, 16.5 * sc, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = rimColor;
-      ctx.lineWidth = Math.max(1.6, 2.6 * sc);
-      ctx.stroke();
-      // Visor slit
-      ctx.fillStyle = overdriveGlow > 0 ? '#ff3cac' : c.state === 'OFF_BALANCE' ? '#fbbf24' : '#74c0fc';
-      ctx.fillRect(pHead.x + (f > 0 ? 3 : -13) * sc, pHead.y - 3 * sc, 10 * sc, 3.5 * sc);
-
-      // Front Arm + Massive Industrial Hydraulic Piston Gauntlets!
-      this._drawLimb(ctx, pChest, pRE, pRH, 20 * sc, 24 * sc * Math.min(1.3, gauntletScale), armorMid, rimColor, true);
-
-      [pLH, pRH].forEach((gp, idx) => {
-        const r = (idx === 1 ? 18.5 * gauntletScale : 15.5) * sc;
-        ctx.fillStyle = overdriveGlow > 0 ? '#3b152c' : '#2a3647';
-        ctx.strokeStyle = overdriveGlow > 0 ? '#ff3cac' : rimColor;
-        ctx.lineWidth = Math.max(2, 3.2 * sc);
-        ctx.beginPath();
-        ctx.arc(gp.x, gp.y, r, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-        // Heated piston vent core inside gauntlet
-        ctx.fillStyle = overdriveGlow > 0 ? '#ffffff' : 'rgba(116, 192, 252, 0.55)';
-        ctx.beginPath();
-        ctx.arc(gp.x, gp.y, r * 0.34, 0, Math.PI * 2);
-        ctx.fill();
-      });
-
-      // Hyper-Armor Hex Shimmer Aura when absorbing jabs or winding up armored swing
-      if (!isReflection && c.armorFlashFrames > 0) {
-        ctx.strokeStyle = `rgba(255, 255, 255, ${c.armorFlashFrames / 10})`;
-        ctx.lineWidth = 3;
-        ctx.beginPath();
-        ctx.arc(pChest.x, pChest.y + 10 * sc, 66 * sc, 0, Math.PI * 2);
-        ctx.stroke();
+      // Reactor & Gauntlet Core Glow (Blue idle -> Blazing Magenta-White Overdrive -> Gold Stagger!)
+      if (overdriveHot) {
+        rig.glowMat.color.setHex(0xff3cac);
+        rig.glowMat.emissive.setHex(0xff2a85);
+        rig.glowMat.emissiveIntensity = 2.8;
+      } else if (c.state === 'OFF_BALANCE') {
+        rig.glowMat.color.setHex(0xffd166);
+        rig.glowMat.emissive.setHex(0xf59e0b);
+        rig.glowMat.emissiveIntensity = 2.2;
+      } else {
+        rig.glowMat.color.setHex(0x74c0fc);
+        rig.glowMat.emissive.setHex(0x3b82f6);
+        rig.glowMat.emissiveIntensity = 1.4;
       }
 
-      // Off-Balance Stagger Vulnerability Ring (shows exact punish window ticking down!)
-      if (!isReflection && c.offBalanceFrames > 0) {
-        const ringP = this.project(c.x, 0, 232, cam);
+      // Hyper-Armor / Iron Guard Hex Dome Flash
+      const domeTarget = c.armorFlashFrames > 0 ? 0.55 : c.state === 'GUARD' ? 0.24 : 0;
+      rig.armorDome.material.opacity = lerp(rig.armorDome.material.opacity, domeTarget, 0.35);
+      rig.armorDome.visible = rig.armorDome.material.opacity > 0.02;
+      rig.armorDome.material.color.setHex(c.state === 'GUARD' ? 0x93c5fd : 0xffffff);
+      rig.armorDome.rotation.y += 0.04;
+    }
+
+    _updateDynamicVFX3D(engine, dtSec, isVoid, isRedline) {
+      const td = isVoid ? 0.35 : engine.globalTimeDilation;
+      const posAttr = this.rainLines.geometry.attributes.position;
+      const arr = posAttr.array;
+      const windX = isRedline ? -1.8 : -1.1;
+      this.rainLines.material.color.setHex(isRedline ? 0xffcfc6 : 0xbcd4ec);
+      this.rainLines.material.opacity = isVoid ? 0.16 : td < 0.6 ? 0.58 : 0.34;
+
+      for (let i = 0; i < this.rainCount; i++) {
+        const d = this.rainData[i];
+        d.y -= d.spd * dtSec * td;
+        d.x += windX * dtSec * td;
+        if (d.y < 0) {
+          d.y = 5.6 + Math.random() * 1.4;
+          d.x = this.camCur.x + (Math.random() - 0.5) * 14;
+        }
+        const idx = i * 6;
+        arr[idx] = d.x;
+        arr[idx + 1] = d.y;
+        arr[idx + 2] = d.z;
+        arr[idx + 3] = d.x - windX * 0.035;
+        arr[idx + 4] = d.y + d.len;
+        arr[idx + 5] = d.z;
+      }
+      posAttr.needsUpdate = true;
+
+      // Sync 3D Puddle Ripple Rings
+      for (let i = 0; i < this.rippleMeshes.length; i++) {
+        const m = this.rippleMeshes[i];
+        const r = engine.puddleRipples[i];
+        if (!isVoid && r) {
+          m.visible = true;
+          m.position.set(r.x / 100, 0.014, (r.yOffset || 0) / 100);
+          const sc = Math.max(0.2, r.radius / 18);
+          m.scale.set(sc, 1, sc);
+          m.material.opacity = Math.max(0, r.alpha * 0.65);
+        } else {
+          m.visible = false;
+        }
+      }
+
+      // Sync 3D Impact Sparks & Debris
+      for (let i = 0; i < this.sparkMeshes.length; i++) {
+        const m = this.sparkMeshes[i];
+        const p = engine.particles[i];
+        if (p) {
+          m.visible = true;
+          m.position.set(p.x / 100, Math.max(0.03, p.z / 100), (i % 5 - 2) * 0.08);
+          const sc = Math.max(0.3, (p.life / p.maxLife) * (p.size / 2.2));
+          m.scale.setScalar(sc);
+          m.material.color.set(p.color);
+          m.rotation.x += 0.25;
+          m.rotation.y += 0.2;
+        } else {
+          m.visible = false;
+        }
+      }
+
+      // Sync 3D Eroding Overdrive Concrete Craters
+      for (let i = 0; i < this.craterMeshes.length; i++) {
+        const g = this.craterMeshes[i];
+        const cr = engine.impactCracks[i];
+        if (!isVoid && cr) {
+          const erode = Math.max(0, (cr.age - cr.maxAge * 0.45) / (cr.maxAge * 0.55));
+          const sc = Math.max(0.01, 1 - erode);
+          g.visible = true;
+          g.position.set(cr.x / 100, 0.015, 0);
+          g.scale.set(sc, 1, sc);
+        } else {
+          g.visible = false;
+        }
+      }
+    }
+
+    // === TRUE 2.5D DYNAMIC 3D CAMERA CINEMATOGRAPHY ===
+    _updateCamera3D(engine, isVoid) {
+      const cam = engine.camera;
+      const cur = this.camCur;
+      const aspect = this.width / Math.max(1, this.height);
+      const isPortrait = aspect < 1.05;
+      const isShort = this.height < 520;
+
+      // Guarantee horizontal framing on narrow / portrait viewports so NEITHER fighter is ever cropped!
+      const sepM = Math.abs(engine.colossus.x - engine.viper.x) / 100;
+      const vFovRad = (this.camera.fov * Math.PI) / 180;
+      const tanHalfH = Math.tan(vFovRad * 0.5) * Math.max(0.42, aspect);
+      const reqHalfSpan = Math.max(2.35, sepM * 0.5 + 1.35);
+      const minFitZ = reqHalfSpan / Math.max(0.22, tanHalfH);
+
+      if (isVoid) {
+        // Heroic Chiaroscuro Void orbit showing FULL 3D sculpted fighters cleanly ABOVE the bottom dock!
+        const orbit = Math.sin(this.time * 0.42) * 0.50;
+        const baseVoidZ = isShort ? 6.65 : 6.25;
+        const targetVoidZ = Math.max(baseVoidZ, minFitZ * 1.06);
+        cur.x = lerp(cur.x, orbit, 0.08);
+        cur.y = lerp(cur.y, isShort ? 1.52 : 1.58, 0.08);
+        cur.z = lerp(cur.z, targetVoidZ, 0.08);
+        cur.lx = lerp(cur.lx, 0, 0.08);
+        // Aiming slightly lower raises the fighters cleanly above .void-dock so boots & heads never clip!
+        cur.ly = lerp(cur.ly, isPortrait ? 0.85 : isShort ? 0.56 : 0.68, 0.08);
+        cur.lz = 0;
+        cur.roll = lerp(cur.roll, 0, 0.1);
+      } else {
+        const midX = cam.x / 100;
+        const baseDollyZ = Math.max(5.15, (cam.y / 100) * 1.24);
+        const fittedZ = Math.max(baseDollyZ, minFitZ * (isPortrait ? 1.04 : 0.96));
+        const slipActive = cam.slipZoomTimer > 0;
+
+        // Subtle true-2.5D perspective parallax orbit + dramatic 15° Guided Slip camera swoop!
+        const parallaxOffset = -midX * 0.13;
+        const slipSwing = slipActive ? engine.viper.facing * 0.84 : 0;
+        const targetX = midX + parallaxOffset + slipSwing + cam.shakeX * 0.018;
+        const targetY = (slipActive ? 1.24 : isPortrait ? 1.62 : 1.58) + cam.shakeZ * 0.015;
+        const targetZ = slipActive ? Math.max(3.85, fittedZ * 0.78) : fittedZ;
+
+        const rate = slipActive ? 0.18 : 0.12;
+        cur.x = lerp(cur.x, targetX, rate);
+        cur.y = lerp(cur.y, targetY, rate);
+        cur.z = lerp(cur.z, targetZ, rate);
+        cur.lx = lerp(cur.lx, midX + (slipActive ? engine.viper.facing * 0.24 : 0), rate);
+        // Slightly elevated lookAt pushes characters cleanly down away from top HP bars & toolbar!
+        cur.ly = lerp(cur.ly, slipActive ? 1.12 : isPortrait ? 0.96 : 1.24, rate);
+        cur.lz = 0;
+        cur.roll = lerp(cur.roll, slipActive ? -0.045 * engine.viper.facing : 0, 0.15);
+      }
+
+      this.camera.position.set(cur.x, cur.y, cur.z);
+      this.camera.lookAt(cur.lx, cur.ly, cur.lz);
+      if (Math.abs(cur.roll) > 0.001) {
+        this.camera.rotateZ(cur.roll);
+      }
+    }
+
+    // Project 3D world cm (wx, wy, wz) -> exact 2D screen pixel on overlay canvas!
+    worldCmToScreen(wx, wy, wz) {
+      this._tmpVec.set(wx / 100, wz / 100, wy / 100);
+      this._tmpVec.project(this.camera);
+      return {
+        x: (this._tmpVec.x * 0.5 + 0.5) * this.width,
+        y: (-this._tmpVec.y * 0.5 + 0.5) * this.height
+      };
+    }
+
+    // === 2D PROJECTED TACTICAL OVERLAY (Double-Coded Telegraphs, Floating Numbers, Hitboxes, Fringe) ===
+    _renderOverlay2D(engine, isVoid, isRedline) {
+      const ctx = this.octx;
+      const w = this.width;
+      const h = this.height;
+      ctx.clearRect(0, 0, w, h);
+      if (isVoid) return;
+
+      // 1. Off-Balance Stagger Countdown Ring above Colossus
+      const c = engine.colossus;
+      if (c.offBalanceFrames > 0) {
+        const rp = this.worldCmToScreen(c.x, 0, 245);
         const frac = Math.min(1, c.offBalanceFrames / 66);
+        ctx.save();
         ctx.strokeStyle = '#ffd166';
         ctx.lineWidth = 3.5;
         ctx.beginPath();
-        ctx.arc(ringP.x, ringP.y, 18 * sc, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * frac);
+        ctx.arc(rp.x, rp.y, 18, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * frac);
         ctx.stroke();
-        ctx.font = `800 ${Math.max(10, Math.round(11 * sc + 3))}px ui-monospace, Menlo, monospace`;
+        ctx.font = '800 12px ui-monospace, Menlo, monospace';
         ctx.fillStyle = '#ffd166';
         ctx.textAlign = 'center';
-        ctx.fillText(`STAGGER ${c.offBalanceFrames}f`, ringP.x, ringP.y - 24 * sc);
-      }
-
-      ctx.restore();
-    }
-
-    _drawLimb(ctx, p0, p1, p2, w1, w2, fill, rim, drawRim) {
-      ctx.strokeStyle = fill;
-      ctx.lineWidth = Math.max(2, w1);
-      ctx.beginPath();
-      ctx.moveTo(p0.x, p0.y);
-      ctx.lineTo(p1.x, p1.y);
-      ctx.stroke();
-
-      ctx.lineWidth = Math.max(2, w2);
-      ctx.beginPath();
-      ctx.moveTo(p1.x, p1.y);
-      ctx.lineTo(p2.x, p2.y);
-      ctx.stroke();
-
-      if (drawRim) {
-        ctx.strokeStyle = rim;
-        ctx.lineWidth = Math.max(1, w2 * 0.18);
-        ctx.beginPath();
-        ctx.moveTo(p0.x, p0.y);
-        ctx.lineTo(p1.x, p1.y);
-        ctx.lineTo(p2.x, p2.y);
-        ctx.stroke();
-      }
-    }
-
-    // Skinned-style Fluid Strike Arcs (Street Fighter V inspired!)
-    _renderStrikeTrails(ctx, engine, cam) {
-      for (let i = 0; i < engine.strikeTrails.length; i++) {
-        const tr = engine.strikeTrails[i];
-        const alpha = tr.life / tr.maxLife;
-        const p = this.project(tr.x, 0, tr.z, cam);
-        const rad = (tr.moveId === 'EX' ? 76 : tr.moveId === 'HEAVY' ? 56 : 40) * p.scale;
-
-        ctx.save();
-        ctx.globalAlpha = alpha * 0.85;
-        ctx.strokeStyle = tr.color;
-        ctx.lineWidth = (tr.moveId === 'EX' ? 14 : 8) * p.scale * alpha;
-        ctx.lineCap = 'round';
-        ctx.beginPath();
-        if (tr.facing > 0) {
-          ctx.arc(p.x - 24 * p.scale, p.y, rad, -0.85, 0.75);
-        } else {
-          ctx.arc(p.x + 24 * p.scale, p.y, rad, Math.PI - 0.75, Math.PI + 0.85);
-        }
-        ctx.stroke();
+        ctx.fillText(`STAGGER ${c.offBalanceFrames}f`, rp.x, rp.y - 24);
         ctx.restore();
       }
+
+      // 2. Double-Coded Colorblind-Safe Attack Telegraphs locked in 3D space!
+      this._renderDoubleCodedTelegraphs(ctx, engine);
+
+      // 3. Floating Damage & Combat Callouts
+      ctx.save();
+      ctx.textAlign = 'center';
+      for (let i = 0; i < engine.floatingTexts.length; i++) {
+        const ft = engine.floatingTexts[i];
+        const pt = this.worldCmToScreen(ft.x, 0, ft.z);
+        const alpha = Math.min(1, (ft.life / ft.maxLife) * 1.8);
+        ctx.globalAlpha = alpha;
+        const size = Math.round(15 * ft.scale);
+        ctx.font = `900 ${size}px system-ui, -apple-system, sans-serif`;
+        ctx.fillStyle = 'rgba(0,0,0,0.85)';
+        ctx.fillText(ft.text, pt.x + 1.5, pt.y + 1.5);
+        ctx.fillStyle = ft.color;
+        ctx.fillText(ft.text, pt.x, pt.y);
+      }
+      ctx.restore();
+
+      // 4. Training Mode 2D Virtual AABBs projected cleanly onto the 3D combat plane!
+      if (engine.trainingMode) {
+        this._renderTrainingBoxes(ctx, engine);
+      }
+
+      // 5. Guided Slip Slow-Mo Vignette, Impact Flash & Strict Scene Fringe
+      if (engine.globalTimeDilation < 0.85) {
+        const str = (1 - engine.globalTimeDilation) * 0.30;
+        const g = ctx.createRadialGradient(w * 0.5, h * 0.5, w * 0.22, w * 0.5, h * 0.5, w * 0.65);
+        g.addColorStop(0, 'rgba(0,0,0,0)');
+        g.addColorStop(1, `rgba(14, 116, 144, ${str})`);
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, w, h);
+      }
+      if (engine.screenFlash > 0.01) {
+        ctx.save();
+        ctx.globalAlpha = engine.screenFlash * 0.30;
+        ctx.fillStyle = engine.screenFlashColor;
+        ctx.fillRect(0, 0, w, h);
+        ctx.restore();
+      }
+      if (engine.sceneFringe > 0.04) {
+        const shift = Math.round(engine.sceneFringe * 9);
+        ctx.save();
+        ctx.globalAlpha = engine.sceneFringe * 0.26;
+        ctx.fillStyle = '#ff0044';
+        ctx.fillRect(0, 0, shift * 1.5, h);
+        ctx.fillStyle = '#00e5ff';
+        ctx.fillRect(w - shift * 1.5, 0, shift * 1.5, h);
+        ctx.restore();
+      }
+      void isRedline;
     }
 
-    // === DOUBLE-CODED COLORBLIND-SAFE ATTACK TELEGRAPHS (Shape + Trajectory + Luminance + Label!) ===
-    _renderDoubleCodedTelegraphs(ctx, engine, cam) {
+    _renderDoubleCodedTelegraphs(ctx, engine) {
       const c = engine.colossus;
       if (c.state !== 'ATTACK' || !c.moveId) return;
       const m = this.C.COLOSSUS_MOVES[c.moveId];
       if (c.stateFrame < m.telegraphFrame || c.stateFrame >= m.startup + m.active) return;
 
-      // Determine displayed telegraph height (Round 2 Feint shows fake HIGH for f4..f15, then snaps LOW at f16!)
       const isFakePhase = m.feintSwitchFrame && c.stateFrame < m.feintSwitchFrame;
       const displayHeight = isFakePhase ? m.fakeHeight : m.height;
       const color = this.telegraphColors[displayHeight] || '#ffd166';
       const progress = Math.min(1, c.stateFrame / m.startup);
-      const urgency = progress > 0.78 ? 1.0 : 0.75 + progress * 0.25;
 
       ctx.save();
-      ctx.globalAlpha = urgency;
-
       if (displayHeight === 'HIGH') {
-        // Overhead DIAMOND CRESCENT FLARE + Downward Duck Chevron
-        const tp = this.project(c.x + c.facing * 52, 0, 226, cam);
-        const r = (24 + progress * 14) * tp.scale;
+        const tp = this.worldCmToScreen(c.x + c.facing * 50, 0, 238);
+        const r = 20 + progress * 12;
         ctx.translate(tp.x, tp.y);
-
-        // Glow halo
-        const g = ctx.createRadialGradient(0, 0, 2, 0, 0, r * 1.9);
+        const g = ctx.createRadialGradient(0, 0, 2, 0, 0, r * 2.0);
         g.addColorStop(0, '#ffffff');
         g.addColorStop(0.35, color);
         g.addColorStop(1, 'rgba(0,0,0,0)');
         ctx.fillStyle = g;
-        ctx.beginPath();
-        ctx.arc(0, 0, r * 1.9, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.beginPath(); ctx.arc(0, 0, r * 2.0, 0, Math.PI * 2); ctx.fill();
 
-        // Crisp 4-point Diamond Flare
-        ctx.fillStyle = '#ffffff';
-        ctx.strokeStyle = color;
-        ctx.lineWidth = 3;
+        ctx.fillStyle = '#ffffff'; ctx.strokeStyle = color; ctx.lineWidth = 3;
         ctx.beginPath();
-        ctx.moveTo(0, -r);
-        ctx.lineTo(r * 0.55, 0);
-        ctx.lineTo(0, r);
-        ctx.lineTo(-r * 0.55, 0);
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
+        ctx.moveTo(0, -r); ctx.lineTo(r * 0.55, 0); ctx.lineTo(0, r); ctx.lineTo(-r * 0.55, 0);
+        ctx.closePath(); ctx.fill(); ctx.stroke();
 
-        // Overhead Crescent Arc
-        ctx.strokeStyle = color;
-        ctx.lineWidth = 3.5;
-        ctx.beginPath();
-        ctx.arc(0, 0, r * 1.25, -Math.PI * 0.85, -Math.PI * 0.15);
-        ctx.stroke();
-
-        this._drawTelegraphTag(ctx, 0, -r - 12, 'HIGH · DUCK (S)', color);
+        ctx.strokeStyle = color; ctx.lineWidth = 3.5;
+        ctx.beginPath(); ctx.arc(0, 0, r * 1.25, -Math.PI * 0.85, -Math.PI * 0.15); ctx.stroke();
+        this._drawTelegraphTag(ctx, 0, -r - 12, 'HIGH · DUCK', color);
       } else if (displayHeight === 'MID') {
-        // Chest-level HORIZONTAL TWIN BRACKETS
-        const tp = this.project(c.x + c.facing * 68, 0, 140, cam);
-        const r = (24 + progress * 12) * tp.scale;
+        const tp = this.worldCmToScreen(c.x + c.facing * 68, 0, 142);
+        const r = 22 + progress * 10;
         ctx.translate(tp.x, tp.y);
-
-        ctx.strokeStyle = color;
-        ctx.lineWidth = 4;
-        // Left & Right brackets closing inward as impact nears
-        const spread = r * (1.45 - progress * 0.65);
+        const spread = r * (1.4 - progress * 0.6);
+        ctx.strokeStyle = color; ctx.lineWidth = 4;
         [-1, 1].forEach((side) => {
           ctx.beginPath();
           ctx.moveTo(side * (spread + 8), -r * 0.7);
@@ -1392,190 +1990,69 @@
           ctx.lineTo(side * (spread + 8), r * 0.7);
           ctx.stroke();
         });
-        // Bright center horizontal flash bar
         ctx.fillStyle = '#ffffff';
         ctx.fillRect(-spread * 0.65, -2.5, spread * 1.3, 5);
-
-        this._drawTelegraphTag(ctx, 0, -r - 14, 'MID · WEAVE (S)', color);
+        this._drawTelegraphTag(ctx, 0, -r - 12, 'MID · WEAVE', color);
       } else if (displayHeight === 'LOW') {
-        // Ground-level PERSPECTIVE CHEVRON RING + Upward Hop Cue
-        const tp = this.project(c.x + c.facing * 95, 0, 12, cam);
-        const rx = (56 + progress * 34) * tp.scale;
+        const tp = this.worldCmToScreen(c.x + c.facing * 92, 0, 14);
+        const rx = 48 + progress * 28;
         const ry = rx * 0.30;
         ctx.translate(tp.x, tp.y);
-
-        ctx.strokeStyle = color;
-        ctx.lineWidth = 3.5;
-        ctx.beginPath();
-        ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
-        ctx.stroke();
-
-        // Inner bright white sweep ring
-        ctx.strokeStyle = '#ffffff';
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.ellipse(0, 0, rx * progress, ry * progress, 0, 0, Math.PI * 2);
-        ctx.stroke();
-
-        // Twin upward hop chevrons
-        ctx.strokeStyle = color;
-        ctx.lineWidth = 3.5;
-        [-14, -26].forEach((cy) => {
-          ctx.beginPath();
-          ctx.moveTo(-14, cy + 8);
-          ctx.lineTo(0, cy);
-          ctx.lineTo(14, cy + 8);
-          ctx.stroke();
+        ctx.strokeStyle = color; ctx.lineWidth = 3.5;
+        ctx.beginPath(); ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2); ctx.stroke();
+        ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.ellipse(0, 0, rx * progress, ry * progress, 0, 0, Math.PI * 2); ctx.stroke();
+        ctx.strokeStyle = color; ctx.lineWidth = 3.5;
+        [-12, -24].forEach((cy) => {
+          ctx.beginPath(); ctx.moveTo(-13, cy + 8); ctx.lineTo(0, cy); ctx.lineTo(13, cy + 8); ctx.stroke();
         });
-
-        this._drawTelegraphTag(ctx, 0, -40, m.feintSwitchFrame ? 'FEINT → LOW · HOP (W)!' : 'LOW · HOP (W)', color);
+        this._drawTelegraphTag(ctx, 0, -36, m.feintSwitchFrame ? 'FEINT → LOW · HOP!' : 'LOW · HOP', color);
       } else if (displayHeight === 'UNBLOCKABLE') {
-        // Expanding JAGGED FRACTURE RETICLE with white-hot core!
-        const tp = this.project(c.x + c.facing * 54, 0, 195, cam);
-        const r = (30 + progress * 22) * tp.scale;
+        const tp = this.worldCmToScreen(c.x + c.facing * 52, 0, 206);
+        const r = 26 + progress * 18;
         ctx.translate(tp.x, tp.y);
-
-        // White-hot core + magenta aura
-        const g = ctx.createRadialGradient(0, 0, 2, 0, 0, r * 1.8);
-        g.addColorStop(0, '#ffffff');
-        g.addColorStop(0.3, color);
-        g.addColorStop(1, 'rgba(0,0,0,0)');
+        const g = ctx.createRadialGradient(0, 0, 2, 0, 0, r * 1.9);
+        g.addColorStop(0, '#ffffff'); g.addColorStop(0.32, color); g.addColorStop(1, 'rgba(0,0,0,0)');
         ctx.fillStyle = g;
-        ctx.beginPath();
-        ctx.arc(0, 0, r * 1.8, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.beginPath(); ctx.arc(0, 0, r * 1.9, 0, Math.PI * 2); ctx.fill();
 
-        // Jagged 8-spike fracture star
-        ctx.strokeStyle = color;
-        ctx.fillStyle = '#ffffff';
-        ctx.lineWidth = 3;
+        ctx.strokeStyle = color; ctx.fillStyle = '#ffffff'; ctx.lineWidth = 3;
         ctx.beginPath();
         for (let i = 0; i < 16; i++) {
           const ang = (i * Math.PI) / 8 + this.time * 3.5;
           const rad = i % 2 === 0 ? r * 1.2 : r * 0.45;
-          const px = Math.cos(ang) * rad;
-          const py = Math.sin(ang) * rad;
-          if (i === 0) ctx.moveTo(px, py);
-          else ctx.lineTo(px, py);
+          if (i === 0) ctx.moveTo(Math.cos(ang) * rad, Math.sin(ang) * rad);
+          else ctx.lineTo(Math.cos(ang) * rad, Math.sin(ang) * rad);
         }
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
-
-        this._drawTelegraphTag(ctx, 0, -r * 1.3 - 10, 'UNBLOCKABLE · EVADE (W/S)!', color);
+        ctx.closePath(); ctx.fill(); ctx.stroke();
+        this._drawTelegraphTag(ctx, 0, -r * 1.3 - 10, 'UNBLOCKABLE · SLIP!', color);
       }
-
       ctx.restore();
     }
 
     _drawTelegraphTag(ctx, x, y, text, color) {
-      ctx.font = '800 12px ui-monospace, SFMono-Regular, Menlo, monospace';
+      ctx.font = '800 11px ui-monospace, SFMono-Regular, Menlo, monospace';
       ctx.textAlign = 'center';
-      const tw = ctx.measureText(text).width + 14;
-      ctx.fillStyle = 'rgba(7, 10, 15, 0.86)';
-      ctx.fillRect(x - tw * 0.5, y - 13, tw, 18);
+      const tw = ctx.measureText(text).width + 12;
+      ctx.fillStyle = 'rgba(6, 10, 16, 0.88)';
+      ctx.fillRect(x - tw * 0.5, y - 13, tw, 17);
       ctx.strokeStyle = color;
       ctx.lineWidth = 1.4;
-      ctx.strokeRect(x - tw * 0.5, y - 13, tw, 18);
+      ctx.strokeRect(x - tw * 0.5, y - 13, tw, 17);
       ctx.fillStyle = '#ffffff';
-      ctx.fillText(text, x, y);
+      ctx.fillText(text, x, y - 1);
     }
 
-    _renderParticles(ctx, engine, cam) {
-      for (let i = 0; i < engine.particles.length; i++) {
-        const p = engine.particles[i];
-        const pt = this.project(p.x, 0, p.z, cam);
-        const alpha = Math.max(0, p.life / p.maxLife);
-        ctx.fillStyle = p.color;
-        ctx.globalAlpha = alpha;
-        ctx.fillRect(pt.x - p.size * 0.5, pt.y - p.size * 0.5, p.size, p.size);
-      }
-      ctx.globalAlpha = 1.0;
-    }
-
-    _renderFloatingTexts(ctx, engine, cam) {
-      ctx.save();
-      ctx.textAlign = 'center';
-      for (let i = 0; i < engine.floatingTexts.length; i++) {
-        const ft = engine.floatingTexts[i];
-        const pt = this.project(ft.x, 0, ft.z, cam);
-        const alpha = Math.min(1, (ft.life / ft.maxLife) * 1.8);
-        ctx.globalAlpha = alpha;
-        const size = Math.round(15 * ft.scale);
-        ctx.font = `900 ${size}px system-ui, -apple-system, sans-serif`;
-        ctx.fillStyle = 'rgba(0,0,0,0.8)';
-        ctx.fillText(ft.text, pt.x + 1.5, pt.y + 1.5);
-        ctx.fillStyle = ft.color;
-        ctx.fillText(ft.text, pt.x, pt.y);
-      }
-      ctx.restore();
-    }
-
-    _updateAndRenderRain(ctx, targetLayer, timeDilation, isRedline) {
-      const w = this.width;
-      const h = this.height;
-      const slant = 0.14;
-
-      ctx.save();
-      ctx.strokeStyle = isRedline ? '#ffd0c7' : '#cbdcf0';
-      ctx.lineWidth = targetLayer === 2 ? 1.5 : 1.0;
-      ctx.beginPath();
-
-      for (let i = 0; i < this.rainDrops.length; i++) {
-        const d = this.rainDrops[i];
-        if (d.layer !== targetLayer) continue;
-
-        d.y += d.speed * timeDilation * (isRedline ? 1.25 : 1.0);
-        d.x -= d.speed * slant * timeDilation;
-        if (d.y > 1.05) {
-          d.y = -0.05;
-          d.x = Math.random() * 1.15;
-        }
-        if (d.x < -0.05) d.x += 1.1;
-
-        const sx = d.x * w;
-        const sy = d.y * h;
-        ctx.globalAlpha = d.alpha * (timeDilation < 0.5 ? 1.45 : 1.0);
-        ctx.moveTo(sx, sy);
-        ctx.lineTo(sx - d.len * slant, sy + d.len);
-      }
-      ctx.stroke();
-      ctx.restore();
-    }
-
-    // Foreground out-of-focus curb & guardrail framing (wy < -120 cm)
-    _renderForegroundParallax(ctx, cam) {
-      const h = this.height;
-      const w = this.width;
-      const pL = this.project(-700, -145, 0, cam);
-      const pR = this.project(700, -145, 0, cam);
-      const railY = Math.min(h - 14, pL.y + 26);
-
-      ctx.save();
-      ctx.fillStyle = 'rgba(5, 7, 11, 0.82)';
-      ctx.fillRect(0, railY, w, h - railY);
-      // Silhouetted blurred steel rail bars at extreme left/right corners
-      ctx.strokeStyle = 'rgba(18, 24, 34, 0.85)';
-      ctx.lineWidth = 9;
-      ctx.beginPath();
-      ctx.moveTo(pL.x, railY - 12);
-      ctx.lineTo(pR.x, railY - 12);
-      ctx.stroke();
-      ctx.restore();
-    }
-
-    // Interactive Training Mode Overlay: 2D Virtual AABBs (Pushbox / Hurtbox / Active Hitbox)
-    _renderTrainingBoxes(ctx, engine, cam) {
+    _renderTrainingBoxes(ctx, engine) {
       const boxes = engine.getBoxes();
       const drawBox = (b, fill, stroke, label, dashed = false) => {
         if (!b) return;
-        const pBL = this.project(b.minX, 0, b.minZ, cam);
-        const pTR = this.project(b.maxX, 0, b.maxZ, cam);
+        const pBL = this.worldCmToScreen(b.minX, 0, b.minZ);
+        const pTR = this.worldCmToScreen(b.maxX, 0, b.maxZ);
         const x = Math.min(pBL.x, pTR.x);
         const y = Math.min(pBL.y, pTR.y);
         const bw = Math.abs(pTR.x - pBL.x);
         const bh = Math.abs(pTR.y - pBL.y);
-
         ctx.save();
         if (dashed) ctx.setLineDash([5, 4]);
         ctx.fillStyle = fill;
@@ -1584,62 +2061,18 @@
         ctx.fillRect(x, y, bw, bh);
         ctx.strokeRect(x, y, bw, bh);
         if (label) {
-          ctx.font = '700 11px ui-monospace, Menlo, monospace';
+          ctx.font = '700 10px ui-monospace, Menlo, monospace';
           ctx.fillStyle = stroke;
-          ctx.fillText(label, x + 4, y + 13);
+          ctx.fillText(label, x + 4, y + 12);
         }
         ctx.restore();
       };
-
       drawBox(boxes.vPush, 'rgba(251, 191, 36, 0.08)', '#fbbf24', 'PUSH', true);
       drawBox(boxes.cPush, 'rgba(251, 191, 36, 0.08)', '#fbbf24', 'PUSH', true);
       drawBox(boxes.vHurt, 'rgba(34, 211, 238, 0.14)', '#22d3ee', 'HURT');
       drawBox(boxes.cHurt, 'rgba(52, 211, 153, 0.14)', '#34d399', 'HURT');
       drawBox(boxes.vHit, 'rgba(239, 68, 68, 0.30)', '#ef4444', 'ACTIVE HIT');
       drawBox(boxes.cHit, 'rgba(255, 60, 172, 0.30)', '#ff3cac', 'ACTIVE HIT');
-    }
-
-    _renderPostProcess(ctx, engine, isRedline, w, h) {
-      // Compensated Slow-Motion peripheral cinema tint
-      if (engine.globalTimeDilation < 0.85) {
-        const strength = (1 - engine.globalTimeDilation) * 0.28;
-        const grad = ctx.createRadialGradient(w * 0.5, h * 0.5, w * 0.2, w * 0.5, h * 0.5, w * 0.65);
-        grad.addColorStop(0, 'rgba(0,0,0,0)');
-        grad.addColorStop(1, `rgba(18, 92, 130, ${strength})`);
-        ctx.fillStyle = grad;
-        ctx.fillRect(0, 0, w, h);
-      }
-
-      // Subtle ACES-inspired cinema vignette
-      const vig = ctx.createRadialGradient(w * 0.5, h * 0.48, w * 0.28, w * 0.5, h * 0.5, w * 0.72);
-      vig.addColorStop(0, 'rgba(0,0,0,0)');
-      vig.addColorStop(1, isRedline ? 'rgba(24, 4, 8, 0.48)' : 'rgba(4, 7, 12, 0.42)');
-      ctx.fillStyle = vig;
-      ctx.fillRect(0, 0, w, h);
-
-      // Impact Flash
-      if (engine.screenFlash > 0.01) {
-        ctx.save();
-        ctx.globalAlpha = engine.screenFlash * 0.35;
-        ctx.fillStyle = engine.screenFlashColor;
-        ctx.fillRect(0, 0, w, h);
-        ctx.restore();
-      }
-
-      // Chromatic Aberration (Scene Fringe): STRICTLY 0 in neutral; pulses on Guard Crack / Overdrive!
-      if (engine.sceneFringe > 0.04) {
-        const shift = Math.round(engine.sceneFringe * 9);
-        ctx.save();
-        ctx.globalCompositeOperation = 'screen';
-        ctx.globalAlpha = engine.sceneFringe * 0.24;
-        ctx.fillStyle = '#ff0044';
-        ctx.fillRect(-shift, 0, w, 10);
-        ctx.fillRect(0, 0, shift * 1.4, h);
-        ctx.fillStyle = '#00e5ff';
-        ctx.fillRect(w - shift * 1.4, 0, shift * 1.4, h);
-        ctx.fillRect(shift, h - 10, w, 10);
-        ctx.restore();
-      }
     }
   }
 

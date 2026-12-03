@@ -42,8 +42,8 @@
     VIPER_MAX_FOCUS: 100,
     VIPER_WALK_SPEED: 7.4,      // cm/frame (~444 cm/s crisp arcade speed)
     VIPER_BACK_SPEED: 6.0,
-    COLOSSUS_WALK_SPEED: 3.35,  // cm/frame (~201 cm/s heavy juggernaut march)
-    COLOSSUS_BACK_SPEED: 2.3,
+    COLOSSUS_WALK_SPEED: 4.35,  // cm/frame (~261 cm/s relentless juggernaut pressure)
+    COLOSSUS_BACK_SPEED: 2.6,
     PUSHBOX_HALF_VIPER: 34,
     PUSHBOX_HALF_COLOSSUS: 52,
     REDLINE_DAMAGE_MULT: 1.20,  // Round 3 +20% global damage
@@ -52,7 +52,9 @@
     SLIP_SPAM_WINDOW: 32,       // progressive shrink window
     SLIP_GUARD_RESTORE: 25,
     SLIP_FOCUS_GAIN: 22,
-    OFF_BALANCE_BONUS_FRAMES: 32
+    OFF_BALANCE_BONUS_FRAMES: 32,
+    NEUTRAL_CHAIN_CAP: 3,       // Max 3 hits in neutral (L-L-M = 128.7 dmg); no jab infinites!
+    COLOSSUS_WAKEUP_ARMOR: 10   // Iron poise grace after neutral hitstun so Viper cannot loop jabs
   };
 
   // Guts Scaling Tiers (checked BEFORE hit connects; chip damage bypasses Guts)

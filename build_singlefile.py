@@ -5,6 +5,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 JS_ORDER = [
+    "js/vendor/three.min.js",
     "js/constants.js",
     "js/audio.js",
     "js/ai.js",

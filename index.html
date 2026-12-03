@@ -8,18 +8,19 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>Rival Script — 2.5D Tactical Rooftop Fighter</title>
-  <meta name="description" content="Rival Script: a 60 FPS Chrome-ready 2.5D tactical fighting game pitting The Viper against The Colossus with Guided Slip, Hyper-Armor, Multi-Markov AI, Expected Points review, and Replay Takeover." />
+  <meta name="description" content="Rival Script: a 60 FPS Chrome & mobile-ready 2.5D WebGL tactical fighting game pitting The Viper against The Colossus with Guided Slip, Hyper-Armor, Multi-Markov AI, Expected Points review, and Replay Takeover." />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
   <main id="game-shell">
-    <canvas id="game-canvas" aria-label="Rival Script 2.5D Tactical Fighting Arena"></canvas>
+    <canvas id="game-canvas" aria-label="Rival Script 3D 2.5D Tactical Fighting Arena"></canvas>
+    <canvas id="overlay-canvas" aria-hidden="true"></canvas>
 
     <!-- Multithreaded-Style Slate Boot Loader -->
     <section id="boot-loader" aria-label="Loading Rival Script">
       <h1 class="boot-title">RIVAL SCRIPT</h1>
       <div class="boot-bar-track"><div id="boot-bar-fill" class="boot-bar-fill"></div></div>
-      <div id="boot-status" class="boot-sub">INITIALIZING 60 HZ COMBAT ENGINE...</div>
+      <div id="boot-status" class="boot-sub">INITIALIZING 2.5D WEBGL COMBAT ENGINE...</div>
     </section>
 
     <!-- Chiaroscuro Void Pre-Match Face-Off & Artifact Contract Selection -->
@@ -27,11 +28,11 @@
       <header class="void-top">
         <div class="brand-lockup">
           <div class="brand-title">RIVAL SCRIPT</div>
-          <div class="brand-sub">60 FPS Tactical 2.5D Duel · Industrial Rooftop Vertical Slice</div>
+          <div class="brand-sub">60 FPS · 2.5D WebGL Tactical Duel · Rain-Slicked Industrial Rooftop</div>
         </div>
         <div class="void-top-actions">
           <button type="button" id="btn-void-mute" class="mini-btn">AUDIO: ON</button>
-          <button type="button" id="btn-void-settings" class="mini-btn">ACCESSIBILITY / CVD</button>
+          <button type="button" id="btn-void-settings" class="mini-btn">CVD / AUDIO</button>
         </div>
       </header>
 
@@ -44,51 +45,51 @@
         <div class="vs-card right">
           <div class="vs-role">Adaptive Rival · Hyper-Armored</div>
           <div class="vs-name" style="color:#93c5fd">THE COLOSSUS</div>
-          <div class="vs-spec">1,400 HP · 1–3 Hit Startup Armor · Multi-Markov AI</div>
+          <div class="vs-spec">1,400 HP · 40–100 Poise Armor · Iron Guard · Markov AI</div>
         </div>
       </div>
 
       <div class="void-dock">
         <div class="dock-header">
-          <div class="dock-section-title">Pre-Match Artifact Contract (Risk–Reward Trade-Off)</div>
+          <div class="dock-section-title">Pre-Match Artifact Contract</div>
           <div class="config-inline">
             <label class="select-pill">
-              Rival AI
+              AI
               <select id="difficulty-select">
-                <option value="NOVICE">Novice (18f React)</option>
-                <option value="STANDARD">Standard (14f React)</option>
-                <option value="ADAPTIVE" selected>Adaptive Rival (Markov M=7)</option>
+                <option value="NOVICE">Novice (16f)</option>
+                <option value="STANDARD">Standard (12f)</option>
+                <option value="ADAPTIVE" selected>Adaptive Rival (M=7)</option>
               </select>
             </label>
             <label class="select-pill">
-              Telegraphs
+              CVD
               <select id="cvd-quick-select">
-                <option value="STANDARD" selected>Standard CVD</option>
-                <option value="PROTANOPIA">Protanopia-Safe</option>
-                <option value="DEUTERANOPIA">Deuteranopia-Safe</option>
-                <option value="TRITANOPIA">Tritanopia-Safe</option>
+                <option value="STANDARD" selected>Standard</option>
+                <option value="PROTANOPIA">Protanopia</option>
+                <option value="DEUTERANOPIA">Deuteranopia</option>
+                <option value="TRITANOPIA">Tritanopia</option>
               </select>
             </label>
           </div>
         </div>
 
         <div id="artifact-grid" class="artifact-grid"></div>
+        <div id="artifact-compact-desc" class="artifact-compact-desc"></div>
 
         <div class="dock-footer">
           <div class="combat-brief">
-            <strong>CORE LOOP:</strong> Light jabs bounce off Colossus's Hyper-Armor. Read telegraphs →
-            <strong>Duck/Weave (S/↓)</strong> High &amp; Mid, <strong>Hop (W/↑)</strong> Low, <strong>Evade (W/S)</strong> Unblockable →
-            Punish Off-Balance with <strong>J → K → K → L → I</strong> (L-M-M-H-EX).
+            <strong>RULES OF ENGAGEMENT:</strong> Jab spam bounces off Colossus's Iron Guard &amp; Hyper-Armor. Read telegraphs →
+            <strong>Duck</strong> High/Mid, <strong>Hop</strong> Low, <strong>Slip</strong> Unblockable → punish Off-Balance with <strong>L→M→M→H→EX</strong>.
           </div>
           <div class="cta-group">
-            <button type="button" id="btn-enter-training" class="btn-secondary">Training Dojo (Hitboxes)</button>
+            <button type="button" id="btn-enter-training" class="btn-secondary">Training</button>
             <button type="button" id="btn-enter-rooftop" class="btn-primary">Enter Rooftop</button>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- Colorblind-Safe Battle HUD -->
+    <!-- Colorblind-Safe Minimal Battle HUD -->
     <section id="battle-hud" aria-label="Battle HUD">
       <div class="hud-top">
         <!-- Left: The Viper -->
@@ -162,12 +163,13 @@
           </div>
           <div class="colossus-sub">
             <span id="colossus-strategy-tag" class="status-tag">AI: Adaptive Mixup</span>
+            <button type="button" id="btn-hud-menu-toggle" class="mini-btn menu-chip">☰ MENU</button>
           </div>
         </div>
       </div>
 
-      <!-- Toolbar -->
-      <div class="hud-toolbar">
+      <!-- Collapsible Toolbar Drawer (Always clean on desktop; toggled cleanly via MENU on phones!) -->
+      <div id="hud-toolbar" class="hud-toolbar">
         <button type="button" id="btn-touch-toggle" class="mini-btn">TOUCH PAD</button>
         <button type="button" id="btn-training-toggle" class="mini-btn">HITBOXES (T)</button>
         <button type="button" id="btn-hud-review" class="mini-btn">EP REVIEW</button>
@@ -203,7 +205,7 @@
       <!-- Interactive Training Mode Telemetry & Markov Habit Inspector -->
       <aside id="training-panel" aria-label="Training Telemetry">
         <div class="tr-row">
-          <span class="tr-title">Training Overlay · 2D Virtual AABBs</span>
+          <span class="tr-title">Training Overlay · 2D AABBs</span>
           <div style="display:flex;gap:4px">
             <button type="button" id="tr-pause-btn" class="mini-btn">PAUSE (P)</button>
             <button type="button" id="tr-step-btn" class="mini-btn">+1f (.)</button>
@@ -231,29 +233,27 @@
         </div>
       </aside>
 
-      <!-- Multi-Touch Mobile Arcade Controls (Auto-shown on phones/touchscreens or via TOUCH PAD) -->
+      <!-- Ergonomic AAA Mobile Multi-Touch Controls: Left Floating Virtual Joystick + Defense Arc / Right Curved Arcade Diamond -->
       <div id="mobile-touch-controls" aria-label="Touch Controls">
-        <div class="touch-cluster left">
-          <div class="touch-row">
-            <button type="button" class="t-btn t-slip-hop" data-act="SLIP_HOP"><strong>HOP ▲</strong><span>LOW SLIP</span></button>
-            <button type="button" class="t-btn t-slip-duck" data-act="SLIP_DUCK"><strong>DUCK ▼</strong><span>HI/MID</span></button>
+        <div class="touch-left-zone">
+          <div id="vstick-base" class="vstick-base" aria-label="Movement and Slip Joystick">
+            <span class="vs-hint up">▲ HOP</span>
+            <span class="vs-hint down">▼ DUCK</span>
+            <span class="vs-hint left">◀</span>
+            <span class="vs-hint right">▶</span>
+            <div id="vstick-nub" class="vstick-nub"></div>
           </div>
-          <div class="touch-row">
-            <button type="button" class="t-btn t-move" data-act="LEFT"><strong>◀</strong><span>BACK</span></button>
-            <button type="button" class="t-btn t-guard" data-act="GUARD"><strong>GUARD</strong><span>HOLD</span></button>
-            <button type="button" class="t-btn t-move" data-act="RIGHT"><strong>▶</strong><span>FWD</span></button>
-          </div>
+          <button type="button" class="arc-btn arc-hop" data-act="SLIP_HOP"><strong>HOP</strong><span>▲</span></button>
+          <button type="button" class="arc-btn arc-duck" data-act="SLIP_DUCK"><strong>DUCK</strong><span>▼</span></button>
+          <button type="button" class="arc-btn arc-guard" data-act="GUARD"><strong>GUARD</strong><span>HOLD</span></button>
         </div>
-        <div class="touch-cluster right">
-          <div class="touch-row">
-            <button type="button" class="t-btn t-atk" data-act="JAB"><strong>L</strong><span>JAB 5f</span></button>
-            <button type="button" class="t-btn t-atk" data-act="HOOK"><strong>M</strong><span>HOOK 8f</span></button>
-            <button type="button" class="t-btn t-atk t-heavy" data-act="HEAVY"><strong>H</strong><span>FANG</span></button>
-          </div>
-          <div class="touch-row">
-            <button type="button" class="t-btn t-atk" data-act="SWEEP"><strong>2M</strong><span>SWEEP</span></button>
-            <button type="button" id="touch-ex-btn" class="t-btn t-ex" data-act="EX"><strong>EX BURST</strong><span>50 FOCUS</span></button>
-          </div>
+
+        <div class="touch-right-zone">
+          <button type="button" id="touch-ex-btn" class="arc-btn arc-ex" data-act="EX"><strong>EX</strong><span>50F</span></button>
+          <button type="button" class="arc-btn arc-heavy" data-act="HEAVY"><strong>H</strong><span>FANG</span></button>
+          <button type="button" class="arc-btn arc-jab" data-act="JAB"><strong>L</strong><span>JAB</span></button>
+          <button type="button" class="arc-btn arc-hook" data-act="HOOK"><strong>M</strong><span>HOOK</span></button>
+          <button type="button" class="arc-btn arc-sweep" data-act="SWEEP"><strong>2M</strong><span>LOW</span></button>
         </div>
       </div>
 
@@ -283,22 +283,22 @@
           <button type="button" id="btn-analysis-close" class="mini-btn">CLOSE</button>
         </div>
 
-        <div class="modal-body">
-          <div class="summary-strip">
-            <div class="summary-kpi"><span>Tactical Accuracy</span><strong id="kpi-accuracy">84.2%</strong></div>
-            <div class="summary-kpi"><span>Guided Slips</span><strong id="kpi-slips">0 (0 Punished)</strong></div>
-            <div class="summary-kpi"><span>Peak Slip Counter</span><strong id="kpi-max-combo">0 dmg</strong></div>
-            <div class="summary-kpi"><span>AI Final Markov Read</span><strong id="kpi-ai-read">NEUTRAL</strong></div>
-          </div>
-
-          <div class="ep-chart-wrap">
-            <div class="ep-chart-header">
-              <span>EXPECTED POINTS WIN PROBABILITY EP(t) — VIPER PERSPECTIVE</span>
-              <span>Click a colored pin to Retry Moment</span>
+        <div class="modal-body analysis-body">
+          <div class="analysis-left">
+            <div class="summary-strip">
+              <div class="summary-kpi"><span>Accuracy</span><strong id="kpi-accuracy">84.2%</strong></div>
+              <div class="summary-kpi"><span>Guided Slips</span><strong id="kpi-slips">0 (0)</strong></div>
+              <div class="summary-kpi"><span>Peak Counter</span><strong id="kpi-max-combo">0 dmg</strong></div>
+              <div class="summary-kpi"><span>AI Markov Read</span><strong id="kpi-ai-read">NEUTRAL</strong></div>
             </div>
-            <canvas id="ep-chart-canvas"></canvas>
+            <div class="ep-chart-wrap">
+              <div class="ep-chart-header">
+                <span>EXPECTED POINTS EP(t) — VIPER</span>
+                <span>Tap pin to Retry</span>
+              </div>
+              <canvas id="ep-chart-canvas"></canvas>
+            </div>
           </div>
-
           <div id="analysis-events-list" class="events-list"></div>
         </div>
 
@@ -318,7 +318,7 @@
         </div>
         <div class="modal-body">
           <div style="font-size:12px;color:var(--text-secondary);line-height:1.45">
-            Every strike telegraph is double-coded by spatial position, geometric silhouette, luminance contrast, and audio family. Customize telegraph colors independently without distorting the rooftop arena.
+            Every strike telegraph is double-coded by spatial position, geometric silhouette, luminance contrast, and audio family. Customize telegraph colors independently without distorting the 3D rooftop arena.
           </div>
           <label class="select-pill" style="justify-content:space-between">
             <span>CVD Palette Preset</span>
@@ -344,6 +344,7 @@
     </section>
   </main>
 
+  <script src="js/vendor/three.min.js"></script>
   <script src="js/constants.js"></script>
   <script src="js/audio.js"></script>
   <script src="js/ai.js"></script>

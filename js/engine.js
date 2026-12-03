@@ -129,6 +129,9 @@
         comboHits: 0,
         comboDamage: 0,
         comboDisplayTimer: 0,
+        neutralChainHits: 0,
+        jabChainCount: 0,
+        armorBounceLock: 0,
         lastFrameAdvantage: 0,
         footstepAccum: 0,
         sashNodes: this._createSash(C.ARENA.START_VIPER_X, 94)
@@ -143,7 +146,7 @@
         hp: C.STATS.COLOSSUS_BASE_HP,
         maxHp: C.STATS.COLOSSUS_BASE_HP,
         ghostHp: C.STATS.COLOSSUS_BASE_HP,
-        state: 'IDLE', // IDLE, WALK, ATTACK, HITSTUN, OFF_BALANCE, KO
+        state: 'IDLE', // IDLE, WALK, GUARD, ATTACK, HITSTUN, OFF_BALANCE, KO
         stateFrame: 0,
         moveId: null,
         moveHitConfirmed: false,
@@ -151,6 +154,10 @@
         poiseRemaining: 0,
         armorFlashFrames: 0,
         armorAbsorbedThisAttack: false,
+        wakeupArmorFrames: 0,
+        counterReadyFrames: 0,
+        neutralHitsTaken: 0,
+        neutralHitDecay: 0,
         telegraphFired: false,
         feintSwitched: false,
         silenceFired: false,
@@ -524,27 +531,35 @@
         return;
       }
 
-      // Handle Attack State + Hit-Cancel Chains (enables clean L-M-M-H-EX Slip Counter!)
+      // Handle Attack State + Hit-Cancel Chains (enables clean L-M-M-H-EX Slip Counter, blocks neutral jab infinites!)
       if (v.state === 'ATTACK') {
         const move = C.VIPER_MOVES[v.moveId];
         const total = move.startup + move.active + move.recovery;
         v.z = 0;
 
-        // Slight forward lunge during startup/active so multi-hit chains connect cleanly!
-        if (v.stateFrame <= move.startup + 2) {
-          const lunge = move.id === 'EX' ? 6.5 : move.id === 'HEAVY' ? 4.4 : move.id === 'HOOK' ? 3.2 : 2.4;
+        if (v.armorBounceLock > 0) v.armorBounceLock--;
+
+        // Slight forward lunge during startup/active so Slip Counter chains connect cleanly!
+        if (v.stateFrame <= move.startup + 2 && v.armorBounceLock <= 0) {
+          const baseLunge = move.id === 'EX' ? 6.5 : move.id === 'HEAVY' ? 4.4 : move.id === 'HOOK' ? 3.0 : 1.7;
+          const lunge = v.slipCounterActive ? baseLunge : baseLunge * 0.65;
           v.x += v.facing * lunge;
         }
 
-        // Hit-cancel window: if move confirmed hit (or active ended), allow chaining into valid cancels OR canceling into Guided Slip!
+        // Hit-cancel window: defensive Slip cancel always responsive; offensive chains respect neutral cap!
         if (this.input.bufferAction) {
           const act = this.input.bufferAction;
           if ((act === 'SLIP_DUCK' || act === 'SLIP_HOP') && v.stateFrame >= move.startup + move.active) {
             this._startViperSlip(act);
             return;
           }
-          if (v.moveHitConfirmed && move.cancels.includes(act)) {
-            if (act !== 'EX' || v.focus >= C.VIPER_MOVES.EX.focusCost) {
+          if (v.moveHitConfirmed && v.armorBounceLock <= 0 && move.cancels.includes(act)) {
+            const allowChain =
+              (v.slipCounterActive && v.comboHits < 5) ||
+              (!v.slipCounterActive &&
+                v.neutralChainHits < C.STATS.NEUTRAL_CHAIN_CAP &&
+                (act !== 'JAB' || v.jabChainCount < 2));
+            if (allowChain && (act !== 'EX' || v.focus >= C.VIPER_MOVES.EX.focusCost)) {
               this._startViperAttack(act);
               return;
             }
@@ -555,6 +570,8 @@
           v.state = 'IDLE';
           v.stateFrame = 0;
           v.moveId = null;
+          v.neutralChainHits = 0;
+          v.jabChainCount = 0;
         }
         return;
       }
@@ -669,6 +686,7 @@
       v.stateFrame = 0;
       v.moveId = moveId;
       v.moveHitConfirmed = false;
+      v.slipConfirmedThisUse = false;
       v.z = 0;
       v.facing = this.colossus.x >= v.x ? 1 : -1;
       v.tensionScore = Math.min(100, v.tensionScore + 8);
@@ -683,6 +701,12 @@
       const v = this.viper;
       c.stateFrame++;
       if (c.armorFlashFrames > 0) c.armorFlashFrames--;
+      if (c.wakeupArmorFrames > 0) c.wakeupArmorFrames--;
+      if (c.counterReadyFrames > 0) c.counterReadyFrames--;
+      if (c.neutralHitDecay > 0) {
+        c.neutralHitDecay--;
+        if (c.neutralHitDecay === 0) c.neutralHitsTaken = 0;
+      }
 
       // Hitstun / Off-Balance Stagger
       if (c.state === 'HITSTUN') {
@@ -695,8 +719,11 @@
             c.state = 'OFF_BALANCE';
             c.stateFrame = 0;
           } else {
+            // Wake-up Iron Armor prevents Viper from infinite-looping jabs in neutral!
             c.state = 'IDLE';
             c.stateFrame = 0;
+            c.wakeupArmorFrames = C.STATS.COLOSSUS_WAKEUP_ARMOR;
+            c.counterReadyFrames = 20;
           }
         }
         return;
@@ -709,6 +736,8 @@
         if (c.offBalanceFrames <= 0) {
           c.state = 'IDLE';
           c.stateFrame = 0;
+          c.wakeupArmorFrames = 8;
+          c.neutralHitsTaken = 0;
           v.slipCounterActive = false;
         }
         return;
@@ -719,40 +748,35 @@
         const move = C.COLOSSUS_MOVES[c.moveId];
         const total = move.startup + move.active + move.recovery;
 
-        // Audio Telegraph Cue (fires early: 300–600ms before impact)
         if (!c.telegraphFired && c.stateFrame >= move.audioCueFrame) {
           c.telegraphFired = true;
           const cueHeight = move.fakeHeight || move.height;
           RS.Audio.playTelegraph(cueHeight);
         }
 
-        // Round 2+ High Feint -> Low switch at exact Frame 16!
         if (move.feintSwitchFrame && !c.feintSwitched && c.stateFrame >= move.feintSwitchFrame) {
           c.feintSwitched = true;
           RS.Audio.playTelegraph('LOW');
         }
 
-        // Brief pocket of silence right before Overdrive Ground Smash lands!
         if (move.silencePocketFrame && !c.silenceFired && c.stateFrame >= move.silencePocketFrame) {
           c.silenceFired = true;
           RS.Audio.triggerSilencePocket(0.068);
         }
 
-        // Forward momentum step into heavy blows
         if (c.stateFrame === move.startup - 2) {
           RS.Audio.playWhoosh(true);
         }
         if (c.stateFrame >= move.startup - 4 && c.stateFrame <= move.startup + 1) {
-          c.x += c.facing * (move.id === 'OVERDRIVE' ? 4.8 : 3.2);
+          c.x += c.facing * (move.id === 'OVERDRIVE' ? 5.2 : 3.6);
         }
 
-        // Overdrive Ground Smash concrete impact crack decal on Frame 36!
         if (move.spawnsCrack && c.stateFrame === move.startup) {
           const impactX = Math.max(C.ARENA.MIN_X + 35, Math.min(C.ARENA.MAX_X - 35, c.x + c.facing * 120));
           this.impactCracks.push({
             x: impactX,
             age: 0,
-            maxAge: 380, // Erodes cleanly via mask rather than alpha fade!
+            maxAge: 380,
             seed: Math.floor(Math.random() * 9999)
           });
           this._triggerCameraShake(14);
@@ -770,13 +794,18 @@
         return;
       }
 
-      // Face Viper cleanly when idle/walking
+      // Face Viper cleanly when idle/walking/guarding
       c.facing = v.x >= c.x ? 1 : -1;
 
       // Run Adaptive Multi-Markov Rival AI
       const decision = this.ai.update(this);
       if (decision.attackId && C.COLOSSUS_MOVES[decision.attackId]) {
         this._startColossusAttack(decision.attackId);
+        return;
+      }
+
+      if (decision.guard) {
+        c.state = 'GUARD';
         return;
       }
 
@@ -881,15 +910,20 @@
         maxZ: 212
       };
 
-      // Hurtboxes dynamically compress on Duck Slip and lift on Hop Slip!
+      // Hurtboxes dynamically compress on Duck Slip, lift on Hop Slip, and flatten cleanly on KO!
       let vHurt = { minX: v.x - 32, maxX: v.x + 32, minZ: 0, maxZ: 168 };
-      if (v.state === 'SLIP_DUCK' && v.stateFrame <= v.slipActiveFrames) {
+      if (v.state === 'KO') {
+        vHurt = { minX: v.x - 68, maxX: v.x + 42, minZ: 0, maxZ: 46 };
+      } else if (v.state === 'SLIP_DUCK' && v.stateFrame <= v.slipActiveFrames) {
         vHurt = { minX: v.x - 34, maxX: v.x + 34, minZ: 0, maxZ: 94 };
       } else if (v.state === 'SLIP_HOP' && v.stateFrame <= v.slipActiveFrames) {
         vHurt = { minX: v.x - 28, maxX: v.x + 28, minZ: 74, maxZ: 220 };
       }
 
-      const cHurt = { minX: c.x - 56, maxX: c.x + 56, minZ: 0, maxZ: 224 };
+      const cHurt =
+        c.state === 'KO'
+          ? { minX: c.x - 86, maxX: c.x + 68, minZ: 0, maxZ: 62 }
+          : { minX: c.x - 56, maxX: c.x + 56, minZ: 0, maxZ: 224 };
 
       // Active Hitboxes
       let vHit = null;
@@ -1026,12 +1060,14 @@
       c.moveHitConfirmed = true;
 
       const redlineMult = this.round >= 3 ? C.STATS.REDLINE_DAMAGE_MULT : 1.0;
+      const diffMult =
+        this.ai.difficulty === 'NOVICE' ? 0.78 : this.ai.difficulty === 'STANDARD' ? 0.92 : 1.0;
       const isGuarding = v.state === 'GUARD' && v.guardEnabled;
 
       // UNBLOCKABLE OVERDRIVE GROUND SMASH -> shatters Guard instantly & deals full damage!
       if (move.height === 'UNBLOCKABLE') {
         const guts = C.getGutsMultiplier('viper', v.hp / v.maxHp);
-        const raw = move.damage * redlineMult;
+        const raw = move.damage * redlineMult * diffMult;
         const dmg = Math.max(1, raw * guts);
         v.hp = Math.max(0, v.hp - dmg);
         if (v.guardEnabled) v.guard = 0;
@@ -1061,7 +1097,7 @@
 
       // NORMAL BLOCK -> Unscaled chip damage (bypasses Guts!) + Guard Stability reduction
       if (isGuarding) {
-        const chipDmg = move.damage * redlineMult * move.chipPct;
+        const chipDmg = move.damage * redlineMult * diffMult * move.chipPct;
         v.hp = Math.max(0, v.hp - chipDmg);
         v.guard = Math.max(0, v.guard - move.guardDamage);
         v.guardRegenDelay = 58;
@@ -1085,9 +1121,12 @@
             this.telemetry.onViperHitByColossus(this, move, chipDmg, true, true, false);
           }
         } else {
-          // Clean Block
+          // Clean Block — Colossus keeps tight pressure if player is turtling!
           this._applyPushbackWithCornerTransfer(v, c, c.facing * move.pushback * 0.7);
           this.hitstopFrames = Math.max(5, Math.floor(move.hitstop * 0.72));
+          if (this.ai.difficulty === 'ADAPTIVE' || this.round >= 2) {
+            this.ai.blackboard.decisionCooldown = Math.min(this.ai.blackboard.decisionCooldown, 8);
+          }
           this._triggerCameraShake(5);
           this._spawnSparks(v.x + v.facing * 24, 110, 12, '#93c5fd');
           this._addFloatingText(v.x, 175, `BLOCK -${chipDmg.toFixed(1)}`, '#93c5fd', 0.92);
@@ -1099,28 +1138,35 @@
         return;
       }
 
-      // RAW CLEAN HIT ON VIPER
+      // RAW CLEAN HIT ON VIPER (+15% Counter-Hit bonus if caught mid-attack or misread slip!)
+      const isCounterHit =
+        c.armorAbsorbedThisAttack ||
+        v.state === 'ATTACK' ||
+        v.state === 'SLIP_DUCK' ||
+        v.state === 'SLIP_HOP';
       const guts = C.getGutsMultiplier('viper', v.hp / v.maxHp);
-      const raw = move.damage * redlineMult;
+      const raw = move.damage * redlineMult * diffMult * (isCounterHit ? 1.15 : 1.0);
       const dmg = Math.max(1, raw * guts);
       v.hp = Math.max(0, v.hp - dmg);
       v.state = 'HITSTUN';
       v.stateFrame = 0;
       v.z = 0;
-      v.hitstunFrames = move.hitstun;
+      v.hitstunFrames = isCounterHit ? move.hitstun + 4 : move.hitstun;
       v.slipCounterActive = false;
       this._applyPushbackWithCornerTransfer(v, c, c.facing * move.pushback);
-      this.hitstopFrames = move.hitstop;
-      this.screenFlash = 0.25;
+      this.hitstopFrames = isCounterHit ? Math.min(13, move.hitstop + 2) : move.hitstop;
+      this.screenFlash = isCounterHit ? 0.34 : 0.25;
       this.screenFlashColor = '#ef4444';
-      this._triggerCameraShake(11);
-      this._spawnSparks(v.x, 115, 22, '#ef4444');
+      this._triggerCameraShake(isCounterHit ? 14 : 11);
+      this._spawnSparks(v.x, 115, isCounterHit ? 30 : 22, '#ef4444');
 
       const label = c.armorAbsorbedThisAttack
         ? `ARMOR COUNTER! -${Math.round(dmg)}`
+        : isCounterHit
+        ? `COUNTER HIT! -${Math.round(dmg)}`
         : `-${Math.round(dmg)}`;
-      this._addFloatingText(v.x, 188, label, '#ef4444', 1.2);
-      RS.Audio.playImpact({ weight: move.damage >= 250 ? 1.7 : 1.3, isCounter: c.armorAbsorbedThisAttack });
+      this._addFloatingText(v.x, 188, label, '#ef4444', isCounterHit ? 1.28 : 1.2);
+      RS.Audio.playImpact({ weight: move.damage >= 250 || isCounterHit ? 1.75 : 1.3, isCounter: isCounterHit });
 
       if (!this.isTakeover) {
         this.telemetry.onViperHitByColossus(this, move, dmg, false, false, c.armorAbsorbedThisAttack);
@@ -1135,36 +1181,59 @@
       v.moveHitConfirmed = true;
 
       const redlineMult = this.round >= 3 ? C.STATS.REDLINE_DAMAGE_MULT : 1.0;
+      const isSlipCounter = v.slipCounterActive || c.state === 'OFF_BALANCE';
 
-      // Check Colossus Startup Hyper-Armor!
+      // Track neutral chain counts (prevent jab-spam infinites!)
+      if (!isSlipCounter) {
+        v.neutralChainHits++;
+        if (move.id === 'JAB') v.jabChainCount++;
+      }
+
+      // 1. Check Colossus Startup Hyper-Armor (STRICT Blueprint Poise Math: 40–100 Poise vs 14 Poise Jab!)
       const colMove = c.state === 'ATTACK' && c.moveId ? C.COLOSSUS_MOVES[c.moveId] : null;
-      const hasHyperArmor =
-        colMove && c.stateFrame >= 2 && c.stateFrame < colMove.startup && c.armorHitsRemaining > 0 && c.poiseRemaining > 0;
+      const hasAttackArmor =
+        colMove && c.stateFrame >= 1 && c.stateFrame < colMove.startup && c.poiseRemaining > 0;
+      const hasWakeupArmor = !isSlipCounter && c.wakeupArmorFrames > 0 && move.id !== 'EX';
 
-      if (hasHyperArmor) {
+      if (hasAttackArmor || hasWakeupArmor) {
         const poiseDmg = move.poise * art.poiseDamageMult;
-        c.armorHitsRemaining -= move.armorBreakBonus ? 2 : 1;
-        c.poiseRemaining -= poiseDmg;
-        c.armorFlashFrames = 10;
-        c.armorAbsorbedThisAttack = true;
+        if (hasAttackArmor) {
+          c.poiseRemaining -= poiseDmg;
+          c.armorHitsRemaining = Math.max(0, c.armorHitsRemaining - (move.armorBreakBonus ? 2 : 1));
+          c.armorAbsorbedThisAttack = true;
+        }
+        c.armorFlashFrames = 12;
 
-        const chipArmorDmg = Math.max(1, move.damage * 0.45 * redlineMult);
+        const chipArmorDmg = Math.max(1, move.damage * 0.30 * redlineMult);
         c.hp = Math.max(0, c.hp - chipArmorDmg);
-        v.focus = Math.min(v.maxFocus, v.focus + move.focusGain * 0.5 * art.focusGainMult);
+        v.focus = Math.min(v.maxFocus, v.focus + move.focusGain * 0.35 * art.focusGainMult);
 
-        if (c.armorHitsRemaining > 0 && c.poiseRemaining > 0) {
-          // Hyper-Armor absorbed the jab! Colossus does NOT flinch!
-          this.hitstopFrames = 3;
-          this._triggerCameraShake(3);
-          this._spawnSparks(c.x - c.facing * 26, 125, 10, '#cbd5e1');
-          this._addFloatingText(c.x, 224, `HYPER-ARMOR (${Math.ceil(c.poiseRemaining)} POISE)`, '#cbd5e1', 0.92);
-          RS.Audio.playImpact({ weight: 0.85, isArmor: true });
+        if (hasWakeupArmor || c.poiseRemaining > 0) {
+          // Hyper-Armor ABSORBED the poke! Colossus powers straight through; Viper suffers steel recoil!
+          v.armorBounceLock = move.id === 'JAB' ? 8 : 6;
+          v.x -= v.facing * 24;
+          this.hitstopFrames = 4;
+          this._triggerCameraShake(4);
+          this._spawnSparks(c.x - c.facing * 28, 130, 14, '#e2e8f0');
+          this._addFloatingText(
+            c.x,
+            228,
+            hasAttackArmor ? `HYPER-ARMOR (${Math.ceil(c.poiseRemaining)} POISE)` : 'IRON POISE!',
+            '#cbd5e1',
+            0.96
+          );
+          RS.Audio.playImpact({ weight: 0.9, isArmor: true });
+          // If wake-up armor absorbed a jab, Colossus immediately fires an armored counter!
+          if (hasWakeupArmor && c.state !== 'ATTACK') {
+            const revMove = this.round >= 2 && Math.random() < 0.35 ? 'FEINT_LOW' : 'BACKHAND';
+            this._startColossusAttack(revMove);
+          }
           if (!this.isTakeover) {
             this.telemetry.onViperHitColossus(this, chipArmorDmg, 1, false, true, false);
           }
           return;
         } else {
-          // ARMOR SHATTERED!
+          // Genuine POISE SHATTER (required full 40–100 Poise break, e.g. EX or Vengeance Core Heavy!)
           c.state = 'OFF_BALANCE';
           c.stateFrame = 0;
           c.offBalanceFrames = 48;
@@ -1184,8 +1253,27 @@
         }
       }
 
-      // Clean Hit on Colossus (Neutral or Slip Counter!)
-      const isSlipCounter = v.slipCounterActive || c.state === 'OFF_BALANCE';
+      // 2. Colossus Neutral IRON GUARD (blocks neutral jab-mash strings & primes Armored Reversal!)
+      const autoBraceGuard = !isSlipCounter && c.neutralHitsTaken >= 2 && move.id !== 'EX';
+      if (!isSlipCounter && (c.state === 'GUARD' || autoBraceGuard) && move.id !== 'EX') {
+        c.state = 'GUARD';
+        c.armorFlashFrames = 8;
+        c.counterReadyFrames = 22;
+        const guardChip = Math.max(1, move.damage * 0.18 * redlineMult);
+        c.hp = Math.max(0, c.hp - guardChip);
+        // Strong steel pushback knocks Viper out of mash range!
+        v.x -= v.facing * 42;
+        v.armorBounceLock = 7;
+        v.neutralChainHits = C.STATS.NEUTRAL_CHAIN_CAP;
+        this.hitstopFrames = 5;
+        this._triggerCameraShake(3.5);
+        this._spawnSparks(c.x - c.facing * 32, 128, 12, '#93c5fd');
+        this._addFloatingText(c.x, 224, 'IRON GUARD!', '#93c5fd', 0.98);
+        RS.Audio.playImpact({ weight: 0.95, isBlock: true, isArmor: true });
+        return;
+      }
+
+      // 3. Clean Hit on Colossus (Neutral Poke or Full Guided Slip Counter!)
       if (isSlipCounter) v.slipCounterActive = true;
 
       const hitIndex = v.comboHits;
@@ -1203,26 +1291,38 @@
       v.comboDamage += finalDmg;
       v.comboDisplayTimer = 78;
 
-      // Focus gain (no focus gain on EX itself)
       if (v.negativePenaltyFrames <= 0 && move.focusGain > 0) {
         v.focus = Math.min(v.maxFocus, v.focus + move.focusGain * art.focusGainMult);
       }
 
-      // Anti-infinite scaling: progressive hitstun deterioration & increasing pushback past 5 hits
-      const antiInfHitstun = Math.max(8, move.hitstun - Math.max(0, v.comboHits - 4) * 3);
-      const pushScale = 1 + Math.max(0, v.comboHits - 3) * 0.22;
+      // Distinct Neutral vs Slip Counter hitstun & pushback!
+      const isFinisher = isSlipCounter && (v.comboHits >= 5 || move.id === 'EX');
+      let appliedHitstun;
+      let pushScale;
+      if (isSlipCounter) {
+        appliedHitstun = isFinisher ? 18 : Math.max(12, move.hitstun - Math.max(0, v.comboHits - 4) * 3);
+        pushScale = isFinisher ? 1.85 : 1 + Math.max(0, v.comboHits - 3) * 0.22;
+      } else {
+        // Short neutral hitstun + higher pushback so neutral pokes are quick checks, NEVER infinites!
+        c.neutralHitsTaken++;
+        c.neutralHitDecay = 65;
+        appliedHitstun = Math.min(12, Math.max(8, move.hitstun - 6));
+        pushScale = 1.65 + c.neutralHitsTaken * 0.35;
+      }
       this._applyPushbackWithCornerTransfer(c, v, v.facing * move.pushback * pushScale);
 
       c.state = 'HITSTUN';
       c.stateFrame = 0;
-      c.hitstunFrames = antiInfHitstun;
-      if (c.offBalanceFrames > 0) {
-        // Keep off-balance alive through the punish chain so 5-hit L-M-M-H-EX scales cleanly
-        c.offBalanceFrames = Math.max(c.offBalanceFrames, antiInfHitstun + 4);
+      c.hitstunFrames = appliedHitstun;
+      if (isFinisher) {
+        c.offBalanceFrames = 0;
+        v.slipCounterActive = false;
+        c.wakeupArmorFrames = C.STATS.COLOSSUS_WAKEUP_ARMOR;
+      } else if (c.offBalanceFrames > 0) {
+        c.offBalanceFrames = Math.max(c.offBalanceFrames, appliedHitstun + 4);
       }
-      v.lastFrameAdvantage = antiInfHitstun - move.recovery;
+      v.lastFrameAdvantage = appliedHitstun - move.recovery;
 
-      // Fluid strike ribbon trail + impact sparks
       this.strikeTrails.push({
         x: v.x + v.facing * (move.rangeMax * 0.7),
         z: (move.zMin + move.zMax) * 0.5,

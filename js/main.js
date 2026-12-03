@@ -19,11 +19,14 @@
 
     const voidOverlay = document.getElementById('void-overlay');
     const artifactGrid = document.getElementById('artifact-grid');
+    const artifactCompactDesc = document.getElementById('artifact-compact-desc');
     const difficultySelect = document.getElementById('difficulty-select');
     const cvdQuickSelect = document.getElementById('cvd-quick-select');
     const viperSpecText = document.getElementById('vs-viper-spec');
 
     const battleHud = document.getElementById('battle-hud');
+    const hudToolbar = document.getElementById('hud-toolbar');
+    const btnHudMenuToggle = document.getElementById('btn-hud-menu-toggle');
     const vHpFill = document.getElementById('viper-hp-fill');
     const vHpGhost = document.getElementById('viper-hp-ghost');
     const vHpNum = document.getElementById('viper-hp-num');
@@ -62,8 +65,8 @@
 
     // === 1. ANIMATED SLATE-STYLE BOOT LOADER ===
     const bootSteps = [
-      [25, 'BAKING WET CONCRETE & CHAIN-LINK SURFACES...'],
-      [58, 'INITIALIZING 60 HZ 2D VIRTUAL AABB SIMULATION...'],
+      [25, 'BAKING WET CONCRETE & CHAIN-LINK PBR MATERIALS...'],
+      [58, 'INITIALIZING 60 HZ 2.5D WEBGL & VIRTUAL AABB ENGINE...'],
       [85, 'PRIMING MULTI-MARKOV AI & EXPECTED POINTS ENGINE...'],
       [100, 'STREAMING CHIAROSCURO VOID FACE-OFF RIG...']
     ];
@@ -111,6 +114,12 @@
       const slipMs = Math.round((art.slipFrames / C.FPS) * 1000);
       const counter5 = (387.3 * art.slipCounterMult * art.comboDamageMult).toFixed(1);
       viperSpecText.textContent = `${hp} HP · ${art.slipFrames}f (${slipMs}ms) Slip · ${counter5} 5-Hit Counter`;
+      if (artifactCompactDesc) {
+        artifactCompactDesc.innerHTML =
+          `<strong style="color:${art.accent}">${art.name}:</strong> ` +
+          `<span style="color:#86efac">+ ${art.upside}</span> · ` +
+          `<span style="color:#fca5a5">− ${art.downside}</span>`;
+      }
     }
 
     renderArtifactCards();
@@ -164,10 +173,30 @@
       settingsModal.classList.remove('visible');
     });
 
+    function setHudMenuOpen(open) {
+      if (!hudToolbar || !btnHudMenuToggle) return;
+      hudToolbar.classList.toggle('open', !!open);
+      btnHudMenuToggle.classList.toggle('active', !!open);
+      btnHudMenuToggle.textContent = open ? '✕ CLOSE' : '☰ MENU';
+    }
+
+    if (btnHudMenuToggle && hudToolbar) {
+      btnHudMenuToggle.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        RS.Audio.unlock();
+        RS.Audio.playUiClick();
+        setHudMenuOpen(!hudToolbar.classList.contains('open'));
+      });
+      hudToolbar.querySelectorAll('button').forEach((btn) => {
+        btn.addEventListener('click', () => setHudMenuOpen(false));
+      });
+    }
+
     // === 4. START MATCH / TRAINING / RETURN TO VOID ===
     function launchArena(training) {
       RS.Audio.unlock();
       RS.Audio.playUiClick(true);
+      setHudMenuOpen(false);
       voidOverlay.classList.add('hidden');
       analysisModal.classList.remove('visible');
       battleHud.classList.add('visible');
@@ -186,6 +215,7 @@
 
     document.getElementById('btn-back-void').addEventListener('click', () => {
       RS.Audio.playUiClick();
+      setHudMenuOpen(false);
       analysisModal.classList.remove('visible');
       battleHud.classList.remove('visible');
       takeoverBar.classList.remove('visible');
@@ -562,17 +592,12 @@
       handleCombatKeyUp(e.code);
     });
 
-    window.addEventListener('blur', () => {
-      keysDown.clear();
-      engine.input.left = false;
-      engine.input.right = false;
-      engine.input.guard = false;
-    });
-
-    // === MULTI-TOUCH MOBILE ARCADE PAD & CLICKABLE CHIPS ===
+    // === MULTI-TOUCH MOBILE ARCADE PAD, VIRTUAL JOYSTICK & CLICKABLE CHIPS ===
     const gameShell = document.getElementById('game-shell');
     const btnTouchToggle = document.getElementById('btn-touch-toggle');
     const touchExBtn = document.getElementById('touch-ex-btn');
+    const vstickBase = document.getElementById('vstick-base');
+    const vstickNub = document.getElementById('vstick-nub');
 
     function setTouchMode(enabled) {
       gameShell.classList.toggle('touch-mode', !!enabled);
@@ -596,17 +621,122 @@
       });
     }
 
-    // Track active pointer IDs per hold-action so multi-touch never sticks!
+    // Track active pointer IDs per hold-action + Virtual Joystick state so multi-touch never sticks!
     const holdPointers = { LEFT: new Set(), RIGHT: new Set(), GUARD: new Set() };
+    const vstick = {
+      pointerId: null,
+      left: false,
+      right: false,
+      flickUpLatched: false,
+      flickDownLatched: false
+    };
+
     function syncHoldInputs() {
-      engine.input.left = holdPointers.LEFT.size > 0 || keysDown.has('KeyA') || keysDown.has('ArrowLeft');
-      engine.input.right = holdPointers.RIGHT.size > 0 || keysDown.has('KeyD') || keysDown.has('ArrowRight');
+      engine.input.left =
+        vstick.left || holdPointers.LEFT.size > 0 || keysDown.has('KeyA') || keysDown.has('ArrowLeft');
+      engine.input.right =
+        vstick.right || holdPointers.RIGHT.size > 0 || keysDown.has('KeyD') || keysDown.has('ArrowRight');
       engine.input.guard =
         holdPointers.GUARD.size > 0 ||
         keysDown.has('ShiftLeft') ||
         keysDown.has('ShiftRight') ||
         keysDown.has('Space');
     }
+
+    function resetVirtualStick() {
+      vstick.pointerId = null;
+      vstick.left = false;
+      vstick.right = false;
+      vstick.flickUpLatched = false;
+      vstick.flickDownLatched = false;
+      if (vstickNub) vstickNub.style.transform = 'translate(0px, 0px)';
+      if (vstickBase) vstickBase.classList.remove('active');
+      syncHoldInputs();
+    }
+
+    function updateVirtualStick(clientX, clientY) {
+      if (!vstickBase || !vstickNub) return;
+      const rect = vstickBase.getBoundingClientRect();
+      const cx = rect.left + rect.width * 0.5;
+      const cy = rect.top + rect.height * 0.5;
+      const maxR = Math.max(24, rect.width * 0.31);
+
+      let dx = clientX - cx;
+      let dy = clientY - cy;
+      const dist = Math.hypot(dx, dy);
+      if (dist > maxR) {
+        const s = maxR / dist;
+        dx *= s;
+        dy *= s;
+      }
+      vstickNub.style.transform = `translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px)`;
+
+      // Horizontal walk deadzone
+      const deadX = Math.max(11, maxR * 0.34);
+      vstick.left = dx < -deadX;
+      vstick.right = dx > deadX;
+
+      // Vertical quick-flick Guided Slips (latched until thumb returns near center)
+      const flickY = Math.max(20, maxR * 0.66);
+      const resetY = flickY * 0.42;
+      if (dy < -flickY) {
+        if (!vstick.flickUpLatched) {
+          vstick.flickUpLatched = true;
+          engine.queueAction('SLIP_HOP');
+        }
+      } else if (dy > -resetY) {
+        vstick.flickUpLatched = false;
+      }
+
+      if (dy > flickY) {
+        if (!vstick.flickDownLatched) {
+          vstick.flickDownLatched = true;
+          engine.queueAction('SLIP_DUCK');
+        }
+      } else if (dy < resetY) {
+        vstick.flickDownLatched = false;
+      }
+
+      syncHoldInputs();
+    }
+
+    if (vstickBase) {
+      vstickBase.addEventListener('pointerdown', (ev) => {
+        ev.preventDefault();
+        RS.Audio.unlock();
+        if (engine.mode === 'TAKEOVER_READY' && engine.takeoverCountdown === 0) {
+          engine.resumeTakeoverLive();
+        }
+        vstick.pointerId = ev.pointerId;
+        vstickBase.classList.add('active');
+        try {
+          vstickBase.setPointerCapture(ev.pointerId);
+        } catch (_e) {}
+        updateVirtualStick(ev.clientX, ev.clientY);
+      });
+
+      vstickBase.addEventListener('pointermove', (ev) => {
+        if (vstick.pointerId !== ev.pointerId) return;
+        ev.preventDefault();
+        updateVirtualStick(ev.clientX, ev.clientY);
+      });
+
+      const endStick = (ev) => {
+        if (vstick.pointerId !== ev.pointerId) return;
+        resetVirtualStick();
+      };
+      vstickBase.addEventListener('pointerup', endStick);
+      vstickBase.addEventListener('pointercancel', endStick);
+      vstickBase.addEventListener('lostpointercapture', endStick);
+    }
+
+    window.addEventListener('blur', () => {
+      keysDown.clear();
+      holdPointers.LEFT.clear();
+      holdPointers.RIGHT.clear();
+      holdPointers.GUARD.clear();
+      resetVirtualStick();
+    });
 
     document.querySelectorAll('[data-act]').forEach((el) => {
       const act = el.dataset.act;
